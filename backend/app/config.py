@@ -1,0 +1,63 @@
+"""Application settings, read from environment variables or a local .env file."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.chunking.models import ChunkingConfig, ChunkingStrategy
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="DOCUMIND_", env_file=BACKEND_DIR / ".env", extra="ignore"
+    )
+
+    data_dir: Path = BACKEND_DIR / "data"
+
+    # There are no user accounts yet, so the API only answers to local hosts by default.
+    allowed_hosts: list[str] = ["localhost", "127.0.0.1"]
+    allowed_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    max_upload_mb: int = Field(default=50, ge=1, le=1024)
+    max_pages: int = Field(default=2000, ge=1)
+    # Upper bound on the unpacked size of a .docx, which is a zip archive.
+    max_unpacked_mb: int = Field(default=300, ge=1)
+    extraction_timeout_seconds: int = Field(default=300, ge=5)
+
+    ocr_enabled: bool = False
+    ocr_language: str = "eng"
+    ocr_dpi: int = Field(default=300, ge=72, le=600)
+    tessdata_dir: Path | None = None
+
+    chunk_strategy: ChunkingStrategy = ChunkingStrategy.STRUCTURE
+    chunk_size: int = 350
+    chunk_overlap: int = 50
+
+    @model_validator(mode="after")
+    def _check_chunking(self) -> "Settings":
+        self.default_chunking()
+        return self
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def database_url(self) -> str:
+        return f"sqlite:///{(self.data_dir / 'documind.db').as_posix()}"
+
+    def default_chunking(self) -> ChunkingConfig:
+        return ChunkingConfig(
+            strategy=self.chunk_strategy,
+            chunk_size=self.chunk_size,
+            chunk_overlap=self.chunk_overlap,
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

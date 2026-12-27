@@ -1,0 +1,122 @@
+"""Application factory. Run with `uvicorn app.main:app`."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import sessionmaker
+from starlette.exceptions import HTTPException
+
+from app import __version__
+from app.api import documents
+from app.chunking.models import ChunkingStrategy
+from app.config import Settings, get_settings
+from app.db import make_engine, migrate
+from app.errors import DocuMindError
+from app.ingestion.service import IngestionService, IngestionWorker
+from app.ingestion.validation import EXTENSIONS
+from app.middleware import BodyLimitMiddleware, OriginMiddleware
+from app.schemas import ConfigOut, HealthOut
+from app.storage import FileStorage
+
+logger = logging.getLogger(__name__)
+
+
+def _error(status: int, code: str, message: str, details: dict | None = None) -> JSONResponse:
+    return JSONResponse(
+        {"error": {"code": code, "message": message, "details": details or {}}}, status
+    )
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        settings.data_dir.mkdir(parents=True, exist_ok=True)
+        engine = make_engine(settings.database_url)
+        migrate(engine)
+        service = IngestionService(settings, sessionmaker(engine), FileStorage(settings.data_dir))
+        worker = IngestionWorker(service)
+        app.state.service = service
+        app.state.worker = worker
+        worker.start()
+        yield
+        worker.stop()
+        engine.dispose()
+
+    app = FastAPI(title="DocuMind API", version=__version__, lifespan=lifespan)
+
+    app.add_middleware(
+        BodyLimitMiddleware,
+        max_bytes=settings.max_upload_bytes + 64 * 1024,  # room for the multipart envelope
+        message=f"The file is larger than {settings.max_upload_mb} MB.",
+    )
+    app.add_middleware(OriginMiddleware, allowed_origins=settings.allowed_origins)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allowed_origins,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Content-Type"],
+    )
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
+
+    @app.middleware("http")
+    async def no_sniffing(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.exception_handler(DocuMindError)
+    async def known_error(request: Request, exc: DocuMindError) -> JSONResponse:
+        return _error(exc.status_code, exc.code, exc.message, exc.details)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        fields = [
+            {"field": ".".join(str(part) for part in error["loc"]), "problem": error["msg"]}
+            for error in exc.errors()
+        ]
+        return _error(
+            422,
+            "invalid_request",
+            "The request is not valid.",
+            jsonable_encoder({"fields": fields}),
+        )
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
+        return _error(exc.status_code, "http_error", str(exc.detail))
+
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, exc: Exception) -> JSONResponse:
+        logger.error("Unhandled error on %s", request.url.path, exc_info=exc)
+        return _error(500, "internal_error", "Something went wrong on the server.")
+
+    app.include_router(documents.router)
+
+    @app.get("/api/health", tags=["system"])
+    def health() -> HealthOut:
+        return HealthOut(status="ok", version=__version__)
+
+    @app.get("/api/config", tags=["system"])
+    def config() -> ConfigOut:
+        """What the frontend needs to know. Contains no secrets."""
+        return ConfigOut(
+            max_upload_mb=settings.max_upload_mb,
+            extensions=list(EXTENSIONS),
+            ocr_enabled=settings.ocr_enabled,
+            chunking=settings.default_chunking(),
+            chunking_strategies=list(ChunkingStrategy),
+        )
+
+    return app
+
+
+app = create_app()
