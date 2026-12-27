@@ -8,6 +8,7 @@ class ChunkingStrategy(StrEnum):
     RECURSIVE = "recursive"
     SENTENCE = "sentence"
     STRUCTURE = "structure"
+    SEMANTIC = "semantic"
 
 
 class ChunkingConfig(BaseModel):

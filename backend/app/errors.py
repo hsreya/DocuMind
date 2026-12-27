@@ -35,6 +35,10 @@ class Conflict(DocuMindError):
     status_code = 409
 
 
+class ModelUnavailable(DocuMindError):
+    status_code = 503
+
+
 class ExtractionFailed(DocuMindError):
     """The file was accepted but its content could not be read."""
 

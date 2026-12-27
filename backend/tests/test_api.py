@@ -23,7 +23,7 @@ def test_upload_process_and_inspect(client, upload, wait, tmp_path):
     document = wait(response.json()["id"])
     assert document["status"] == "ready", document["error_message"]
     assert (document["page_count"], document["title"]) == (4, "Security Policy")
-    assert document["timings_ms"].keys() == {"extraction", "chunking"}
+    assert document["timings_ms"].keys() == {"extraction", "chunking", "embedding"}
 
     base = f"/api/documents/{document['id']}"
     chunks = client.get(f"{base}/chunks").json()
@@ -170,14 +170,14 @@ def test_list_filters_and_literal_wildcards(client, upload, wait):
     assert (len(page["items"]), page["total"]) == (1, 3)
 
 
-def test_interrupted_documents_resume_after_a_restart(settings):
-    app = create_app(settings)
+def test_interrupted_documents_resume_after_a_restart(settings, embedder):
+    app = create_app(settings, embedder)
     with TestClient(app) as client:
         app.state.worker.stop()  # the server "dies" before the work is done
         app.state.service.accept(io.BytesIO(b"Some text"), "a.txt", "text/plain")
         with app.state.service.sessions.begin() as session:
             session.execute(update(Document).values(status="processing"))
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings, embedder)) as client:
         import time
 
         for _ in range(600):

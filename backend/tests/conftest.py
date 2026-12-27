@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from tests.fakes import FakeEmbedder
 
 
 @pytest.fixture
@@ -19,8 +20,13 @@ def settings(tmp_path) -> Settings:
 
 
 @pytest.fixture
-def client(settings):
-    with TestClient(create_app(settings)) as client:
+def embedder() -> FakeEmbedder:
+    return FakeEmbedder()
+
+
+@pytest.fixture
+def client(settings, embedder):
+    with TestClient(create_app(settings, embedder)) as client:
         yield client
 
 
@@ -38,7 +44,9 @@ def wait(client):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             document = client.get(f"/api/documents/{document_id}").json()
-            if document["status"] in {"ready", "failed"}:
+            if document["status"] == "failed" or (
+                document["status"] == "ready" and document["index_status"] in {"indexed", "failed"}
+            ):
                 return document
             time.sleep(0.05)
         raise AssertionError("The document was not processed in time.")

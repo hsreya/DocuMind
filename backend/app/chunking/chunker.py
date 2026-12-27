@@ -9,12 +9,14 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+import numpy as np
+
 from app.chunking.models import Chunk, ChunkingConfig, ChunkingStrategy
-from app.chunking.tokens import TokenIndex
+from app.chunking.tokens import ESTIMATE, Span, TokenIndex, Tokenizer
 from app.ingestion.models import Block, BlockType
 
 SEPARATOR = "\n\n"
-Span = tuple[int, int]
+Embed = Callable[[list[str]], np.ndarray]  # one normalised row per text
 
 
 @dataclass
@@ -23,21 +25,30 @@ class _Source:
     blocks: list[Block]
     spans: list[Span]  # position of each block in `text`
     tokens: TokenIndex
+    embed: Embed | None
 
     @classmethod
-    def from_blocks(cls, blocks: list[Block]) -> "_Source":
+    def from_blocks(
+        cls, blocks: list[Block], tokenizer: Tokenizer, embed: Embed | None
+    ) -> "_Source":
         spans, position = [], 0
         for block in blocks:
             spans.append((position, position + len(block.text)))
             position += len(block.text) + len(SEPARATOR)
         text = SEPARATOR.join(block.text for block in blocks)
-        return cls(text, blocks, spans, TokenIndex(text))
+        return cls(text, blocks, spans, TokenIndex(text, tokenizer), embed)
 
 
-def chunk_blocks(blocks: list[Block], config: ChunkingConfig) -> list[Chunk]:
+def chunk_blocks(
+    blocks: list[Block],
+    config: ChunkingConfig,
+    tokenizer: Tokenizer = ESTIMATE,
+    embed: Embed | None = None,
+) -> list[Chunk]:
+    """Split blocks into chunks. Only the semantic strategy needs `embed`."""
     if not blocks:
         return []
-    source = _Source.from_blocks(blocks)
+    source = _Source.from_blocks(blocks, tokenizer, embed)
     spans = _STRATEGIES[config.strategy](source, config)
     chunks: list[Chunk] = []
     for start, end in spans:
@@ -142,11 +153,69 @@ def _structure(source: _Source, config: ChunkingConfig) -> list[Span]:
     return spans
 
 
+# A topic change is a drop in similarity larger than this share of all drops in the document.
+_BREAK_PERCENTILE = 90
+
+
+def _semantic(source: _Source, config: ChunkingConfig) -> list[Span]:
+    """Split sections further where the topic changes from one sentence to the next.
+
+    Two sentences before a possible break are compared with the two after it. One sentence
+    alone is too noisy.
+    """
+    if source.embed is None:
+        raise ValueError("Semantic chunking needs an embedding function.")
+    sections: list[list[Span]] = []
+    for group in _sections(source.blocks):
+        pieces: list[Span] = []
+        for index in group:
+            block, span = source.blocks[index], source.spans[index]
+            pieces.extend(_split_block(source, block, span, config.chunk_size, always=True))
+        sections.append(pieces)
+
+    vectors = source.embed([source.text[a:b] for pieces in sections for a, b in pieces])
+    drops: list[list[float]] = []
+    first = 0
+    for pieces in sections:
+        own = vectors[first : first + len(pieces)]
+        first += len(pieces)
+        drops.append(
+            [
+                1 - _cosine(own[max(0, i - 2) : i].sum(axis=0), own[i : i + 2].sum(axis=0))
+                for i in range(1, len(pieces))
+            ]
+        )
+    every_drop = [drop for section in drops for drop in section]
+    limit = float(np.percentile(every_drop, _BREAK_PERCENTILE)) if every_drop else 0.0
+
+    # Without a minimum, a few unusual sentences would each become a chunk of their own.
+    smallest = config.chunk_size // 4
+    spans: list[Span] = []
+    for pieces, section_drops in zip(sections, drops, strict=True):
+        start = 0
+        for index, drop in enumerate(section_drops, start=1):
+            before = source.tokens.count(pieces[start][0], pieces[index - 1][1])
+            after = source.tokens.count(pieces[index][0], pieces[-1][1])
+            # Drops rise and fall around a change of topic, so only the peak is the break.
+            peak = drop == max(section_drops[max(0, index - 2) : index + 1])
+            if peak and drop > limit and before >= smallest and after >= smallest:
+                spans.extend(_pack(source, pieces[start:index], config))
+                start = index
+        spans.extend(_pack(source, pieces[start:], config))
+    return spans
+
+
+def _cosine(a: np.ndarray, b: np.ndarray) -> float:
+    size = float(np.linalg.norm(a) * np.linalg.norm(b))
+    return float(a @ b) / size if size else 0.0
+
+
 _STRATEGIES: dict[ChunkingStrategy, Callable[[_Source, ChunkingConfig], list[Span]]] = {
     ChunkingStrategy.FIXED: _fixed,
     ChunkingStrategy.RECURSIVE: _recursive,
     ChunkingStrategy.SENTENCE: _sentence,
     ChunkingStrategy.STRUCTURE: _structure,
+    ChunkingStrategy.SEMANTIC: _semantic,
 }
 
 

@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.chunking.models import ChunkingConfig, ChunkingStrategy
+from app.embeddings.models import EMBEDDING_MODELS
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
@@ -33,13 +34,20 @@ class Settings(BaseSettings):
     ocr_dpi: int = Field(default=300, ge=72, le=600)
     tessdata_dir: Path | None = None
 
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_batch_size: int = Field(default=32, ge=1, le=512)
+
     chunk_strategy: ChunkingStrategy = ChunkingStrategy.STRUCTURE
     chunk_size: int = 350
     chunk_overlap: int = 50
 
     @model_validator(mode="after")
-    def _check_chunking(self) -> "Settings":
-        self.default_chunking()
+    def _check_models(self) -> "Settings":
+        if self.embedding_model not in EMBEDDING_MODELS:
+            raise ValueError(f"embedding_model must be one of {', '.join(EMBEDDING_MODELS)}")
+        limit = EMBEDDING_MODELS[self.embedding_model].max_chunk_tokens
+        if self.default_chunking().chunk_size > limit:
+            raise ValueError(f"chunk_size must be at most {limit} for {self.embedding_model}")
         return self
 
     @property

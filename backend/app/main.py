@@ -14,11 +14,14 @@ from sqlalchemy.orm import sessionmaker
 from starlette.exceptions import HTTPException
 
 from app import __version__
-from app.api import documents
+from app.api import documents, index
 from app.chunking.models import ChunkingStrategy
 from app.config import Settings, get_settings
 from app.db import make_engine, migrate
+from app.embeddings.embedder import Embedder, SentenceTransformerEmbedder
+from app.embeddings.models import EMBEDDING_MODELS
 from app.errors import DocuMindError
+from app.indexing.service import IndexingService
 from app.ingestion.service import IngestionService, IngestionWorker
 from app.ingestion.validation import EXTENSIONS
 from app.middleware import BodyLimitMiddleware, OriginMiddleware
@@ -34,15 +37,24 @@ def _error(status: int, code: str, message: str, details: dict | None = None) ->
     )
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, embedder: Embedder | None = None) -> FastAPI:
     settings = settings or get_settings()
+    embedder = embedder or SentenceTransformerEmbedder(
+        EMBEDDING_MODELS[settings.embedding_model], settings.embedding_batch_size
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings.data_dir.mkdir(parents=True, exist_ok=True)
         engine = make_engine(settings.database_url)
         migrate(engine)
-        service = IngestionService(settings, sessionmaker(engine), FileStorage(settings.data_dir))
+        sessions = sessionmaker(engine)
+        service = IngestionService(
+            settings,
+            sessions,
+            FileStorage(settings.data_dir),
+            IndexingService(sessions, embedder),
+        )
         worker = IngestionWorker(service)
         app.state.service = service
         app.state.worker = worker
@@ -100,6 +112,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return _error(500, "internal_error", "Something went wrong on the server.")
 
     app.include_router(documents.router)
+    app.include_router(index.router)
 
     @app.get("/api/health", tags=["system"])
     def health() -> HealthOut:
@@ -113,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             extensions=list(EXTENSIONS),
             ocr_enabled=settings.ocr_enabled,
             chunking=settings.default_chunking(),
+            max_chunk_tokens=embedder.model.max_chunk_tokens,
             chunking_strategies=list(ChunkingStrategy),
         )
 

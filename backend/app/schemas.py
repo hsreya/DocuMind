@@ -3,11 +3,11 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.chunking.models import ChunkingConfig, ChunkingStrategy
 from app.ingestion.models import BlockType, ExtractionWarning, FileType
-from app.models import DocumentStatus
+from app.models import DocumentStatus, IndexStatus
 
 
 class _FromRow(BaseModel):
@@ -45,6 +45,10 @@ class DocumentOut(_FromRow):
     extraction: dict[str, Any]
     warnings: list[ExtractionWarning]
     timings_ms: dict[str, int]
+    index_status: IndexStatus
+    index_error: str | None
+    embedding_model: str | None
+    embedded_count: int
     created_at: datetime
     processed_at: datetime | None
 
@@ -101,6 +105,41 @@ class ChunkList(BaseModel):
     chunking: ChunkingConfig
 
 
+class NearestRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    limit: int = Field(default=5, ge=1, le=50)
+    document_ids: list[str] | None = Field(default=None, max_length=500)
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("The text is blank.")
+        return value.strip()
+
+
+class NearestChunk(ChunkOut):
+    similarity: float
+
+
+class NearestResponse(BaseModel):
+    items: list[NearestChunk]
+    took_ms: float
+
+
+class IndexOut(BaseModel):
+    embedding_model: str
+    model_key: str
+    dimensions: int
+    max_chunk_tokens: int
+    vectors: int
+    documents: dict[IndexStatus, int]
+
+
+class RetryResponse(BaseModel):
+    queued: int
+
+
 class ReprocessRequest(BaseModel):
     chunking: ChunkingConfig | None = None
 
@@ -110,6 +149,7 @@ class ConfigOut(BaseModel):
     extensions: list[str]
     ocr_enabled: bool
     chunking: ChunkingConfig
+    max_chunk_tokens: int
     chunking_strategies: list[ChunkingStrategy]
 
 

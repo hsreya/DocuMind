@@ -5,9 +5,10 @@ from pydantic import ValidationError
 
 from app.chunking.chunker import SEPARATOR, chunk_blocks
 from app.chunking.models import ChunkingConfig, ChunkingStrategy
-from app.chunking.tokens import TokenIndex, count_tokens
+from app.chunking.tokens import TokenIndex
 from app.ingestion.models import Block, BlockType
 from app.ingestion.text import table_to_markdown
+from tests.fakes import FakeEmbedder
 
 STRATEGIES = list(ChunkingStrategy)
 
@@ -41,7 +42,7 @@ def blocks():
 @pytest.mark.parametrize("strategy", STRATEGIES)
 def test_every_strategy_respects_the_basic_guarantees(blocks, strategy):
     config = ChunkingConfig(strategy=strategy, chunk_size=80, chunk_overlap=20)
-    chunks = chunk_blocks(blocks, config)
+    chunks = chunk_blocks(blocks, config, embed=FakeEmbedder().embed_passages)
     text = SEPARATOR.join(block.text for block in blocks)
 
     covered = set()
@@ -59,7 +60,8 @@ def test_every_strategy_respects_the_basic_guarantees(blocks, strategy):
 @pytest.mark.parametrize("strategy", STRATEGIES)
 def test_overlap_repeats_a_limited_amount(blocks, strategy):
     config = ChunkingConfig(strategy=strategy, chunk_size=80, chunk_overlap=20)
-    chunks = chunk_blocks(blocks, config)
+    embed = FakeEmbedder().embed_passages
+    chunks = chunk_blocks(blocks, config, embed=embed)
     index = TokenIndex(SEPARATOR.join(block.text for block in blocks))
     overlaps = [
         index.count(b.char_start, a.char_end) if b.char_start < a.char_end else 0
@@ -68,7 +70,9 @@ def test_overlap_repeats_a_limited_amount(blocks, strategy):
     assert any(overlaps)
     assert max(overlaps) <= config.chunk_overlap
 
-    none = chunk_blocks(blocks, ChunkingConfig(strategy=strategy, chunk_size=80, chunk_overlap=0))
+    none = chunk_blocks(
+        blocks, ChunkingConfig(strategy=strategy, chunk_size=80, chunk_overlap=0), embed=embed
+    )
     assert all(a.char_end <= b.char_start for a, b in itertools.pairwise(none))
 
 
@@ -119,9 +123,9 @@ def test_line_numbers_follow_the_chunk():
 
 
 def test_token_counting():
-    assert count_tokens("Hello, world!") == 4
-    assert count_tokens("internationalisation") == 3
-    assert count_tokens("東京都") == 3
+    assert len(TokenIndex("Hello, world!").spans) == 4
+    assert len(TokenIndex("internationalisation").spans) == 3
+    assert len(TokenIndex("東京都").spans) == 3
     index = TokenIndex("one two three")
     assert index.count(4, 7) == 1
     assert index.count(3, 4) == 0
@@ -134,3 +138,13 @@ def test_no_blocks_give_no_chunks():
 def test_overlap_must_stay_below_half():
     with pytest.raises(ValidationError):
         ChunkingConfig(chunk_size=100, chunk_overlap=60)
+
+
+def test_semantic_chunking_breaks_where_the_topic_changes():
+    cats = " ".join(f"The cat number {i} purrs softly." for i in range(12))
+    tax = " ".join(f"Revenue tax form {i} needs filing." for i in range(12))
+    block = paragraph(f"{cats} {tax}")
+    config = ChunkingConfig(strategy=ChunkingStrategy.SEMANTIC, chunk_size=300, chunk_overlap=0)
+    chunks = chunk_blocks([block], config, embed=FakeEmbedder().embed_passages)
+    assert any(chunk.text.startswith("Revenue tax form 0") for chunk in chunks)
+    assert not any("purrs" in c.text and "Revenue" in c.text for c in chunks)

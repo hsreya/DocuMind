@@ -1,16 +1,16 @@
 from statistics import median
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
+from fastapi import APIRouter, File, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.chunking.chunker import chunk_blocks
+from app.api.dependencies import Db, Service, Worker
 from app.chunking.models import Chunk, ChunkingConfig
 from app.errors import Conflict, NotFound
+from app.indexing.service import chunk_id
 from app.ingestion.models import FileType
-from app.ingestion.service import IngestionService, IngestionWorker, chunk_id
 from app.models import Document, DocumentBlock, DocumentChunk, DocumentStatus
 from app.schemas import (
     BlockList,
@@ -31,22 +31,6 @@ router = APIRouter(
 )
 
 
-def get_service(request: Request) -> IngestionService:
-    return request.app.state.service
-
-
-def get_worker(request: Request) -> IngestionWorker:
-    return request.app.state.worker
-
-
-def get_session(service: Annotated[IngestionService, Depends(get_service)]):
-    with service.sessions() as session:
-        yield session
-
-
-Service = Annotated[IngestionService, Depends(get_service)]
-Worker = Annotated[IngestionWorker, Depends(get_worker)]
-Db = Annotated[Session, Depends(get_session)]
 Limit = Annotated[int, Query(ge=1, le=500)]
 Offset = Annotated[int, Query(ge=0)]
 
@@ -157,19 +141,23 @@ def list_blocks(
     return BlockList(items=[BlockOut.model_validate(row) for row in rows], total=total)
 
 
+def chunk_out(id_: str, document_id: str, document_name: str, chunk: Chunk) -> ChunkOut:
+    return ChunkOut(
+        chunk_id=id_,
+        document_id=document_id,
+        document_name=document_name,
+        section_title=chunk.section_path[-1] if chunk.section_path else None,
+        **chunk.model_dump(include=set(ChunkOut.model_fields)),
+    )
+
+
 def _chunk_list(
     document: Document, chunks: list[Chunk], config: ChunkingConfig, limit: int, offset: int
 ) -> ChunkList:
     sizes = [chunk.token_count for chunk in chunks] or [0]
     return ChunkList(
         items=[
-            ChunkOut(
-                chunk_id=chunk_id(document.id, chunk),
-                document_id=document.id,
-                document_name=document.filename,
-                section_title=chunk.section_path[-1] if chunk.section_path else None,
-                **chunk.model_dump(include=set(ChunkOut.model_fields)),
-            )
+            chunk_out(chunk_id(document.id, chunk), document.id, document.filename, chunk)
             for chunk in chunks[offset : offset + limit]
         ],
         total=len(chunks),
@@ -210,5 +198,8 @@ def preview_chunks(
     document = _find(session, document_id)
     if document.status != DocumentStatus.READY:
         raise Conflict("not_ready", "This document has not been processed yet.")
-    chunks = chunk_blocks(service.load_blocks(session, document_id), config)
+    service.indexing.check_chunking(config)
+    chunks = service.indexing.make_chunks(
+        service.indexing.load_blocks(session, document_id), config
+    )
     return _chunk_list(document, chunks, config, limit, offset)

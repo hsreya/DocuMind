@@ -1,10 +1,10 @@
 """The document life cycle: accept, process, reprocess and delete."""
 
-import hashlib
 import logging
 import queue
 import threading
 import time
+from contextlib import suppress
 from typing import BinaryIO
 
 from sqlalchemy import delete, insert, select, update
@@ -12,10 +12,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.chunking.chunker import chunk_blocks
-from app.chunking.models import Chunk, ChunkingConfig
-from app.chunking.tokens import TOKEN_COUNTER
+from app.chunking.models import Chunk, ChunkingConfig, ChunkingStrategy
+from app.chunking.tokens import ESTIMATE
 from app.config import Settings
-from app.errors import Conflict, DocuMindError, NotFound
+from app.errors import Conflict, DocuMindError, ModelUnavailable, NotFound
+from app.indexing.service import IndexingService
 from app.ingestion.models import Block, ExtractedDocument, ExtractionOptions, FileType
 from app.ingestion.runner import extract_isolated
 from app.ingestion.validation import (
@@ -24,7 +25,7 @@ from app.ingestion.validation import (
     safe_filename,
     validate_content,
 )
-from app.models import Document, DocumentBlock, DocumentChunk, DocumentStatus, utcnow
+from app.models import Document, DocumentBlock, DocumentChunk, DocumentStatus, IndexStatus, utcnow
 from app.storage import FileStorage
 
 logger = logging.getLogger(__name__)
@@ -32,14 +33,15 @@ logger = logging.getLogger(__name__)
 _ACTIVE = (DocumentStatus.QUEUED, DocumentStatus.PROCESSING)
 
 
-def chunk_id(document_id: str, chunk: Chunk) -> str:
-    """The same content at the same place gets the same id, so re-indexing can skip it."""
-    key = f"{document_id}|{chunk.char_start}|{chunk.context}|{chunk.text}"
-    return hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()[:32]
-
-
 class IngestionService:
-    def __init__(self, settings: Settings, sessions: sessionmaker[Session], storage: FileStorage):
+    def __init__(
+        self,
+        settings: Settings,
+        sessions: sessionmaker[Session],
+        storage: FileStorage,
+        indexing: IndexingService,
+    ):
+        self.indexing = indexing
         self.settings = settings
         self.sessions = sessions
         self.storage = storage
@@ -89,6 +91,8 @@ class IngestionService:
         return Conflict("duplicate_document", "This file is already in your library.", details)
 
     def request_reprocess(self, document_id: str, chunking: ChunkingConfig | None) -> Document:
+        if chunking:
+            self.indexing.check_chunking(chunking)
         with self.sessions(expire_on_commit=False) as session:
             document = session.get(Document, document_id)
             if document is None:
@@ -115,6 +119,7 @@ class IngestionService:
                 raise NotFound("document_not_found", "This document does not exist.")
             file_type = FileType(document.file_type)
             session.execute(delete(Document).where(Document.id == document_id))
+        self.indexing.vectors.remove(document_id)
         try:
             self.storage.delete(document_id, file_type)
         except OSError:  # Windows refuses while the file is open
@@ -158,16 +163,28 @@ class IngestionService:
                 self.settings.extraction_timeout_seconds,
             )
             extraction_ms = (time.perf_counter() - clock) * 1000
+            with suppress(ModelUnavailable):  # loading once is not part of the chunking time
+                self.indexing.embedder.load()
             clock = time.perf_counter()
-            chunks = chunk_blocks(extracted.blocks, chunking)
+            chunks, counter = self._chunk(extracted.blocks, chunking)
             chunking_ms = (time.perf_counter() - clock) * 1000
             timings = {"extraction": round(extraction_ms), "chunking": round(chunking_ms)}
-            self._save(document_id, extracted, chunks, timings)
+            self._save(document_id, extracted, chunks, counter, timings)
         except DocuMindError as exc:
             self._fail(document_id, exc.code, exc.message)
         except Exception:
             logger.exception("Processing document %s failed", document_id)
             self._fail(document_id, "internal_error", "Something went wrong while processing.")
+
+    def _chunk(self, blocks: list[Block], config: ChunkingConfig) -> tuple[list[Chunk], str]:
+        try:
+            return self.indexing.make_chunks(blocks, config), self.indexing.model.key
+        except ModelUnavailable:
+            if config.strategy is ChunkingStrategy.SEMANTIC:
+                raise
+            # The text stays readable without the model. Indexing reports the problem, and
+            # the recorded counter makes it chunk again once the model is there.
+            return chunk_blocks(blocks, config), ESTIMATE.name
 
     def _options(self) -> ExtractionOptions:
         s = self.settings
@@ -188,6 +205,7 @@ class IngestionService:
         document_id: str,
         extracted: ExtractedDocument,
         chunks: list[Chunk],
+        counter: str,
         timings: dict[str, int],
     ) -> None:
         # One transaction, so readers see the old content or the new, never a mixture.
@@ -204,11 +222,13 @@ class IngestionService:
                     char_count=sum(len(block.text) for block in extracted.blocks),
                     block_count=len(extracted.blocks),
                     chunk_count=len(chunks),
-                    token_counter=TOKEN_COUNTER,
+                    token_counter=counter,
                     extraction=extracted.metadata,
                     warnings=[warning.model_dump() for warning in extracted.warnings],
                     timings_ms=timings,
                     processed_at=utcnow(),
+                    index_status=IndexStatus.PENDING,
+                    index_error=None,
                 )
             )
             if saved.rowcount == 0:  # deleted while it was being processed
@@ -220,19 +240,12 @@ class IngestionService:
                     for index, block in enumerate(extracted.blocks)
                 ],
             )
-            session.execute(
-                insert(DocumentChunk),
-                [
-                    {
-                        "id": chunk_id(document_id, chunk),
-                        "document_id": document_id,
-                        **chunk.model_dump(),
-                    }
-                    for chunk in chunks
-                ],
-            )
+            self.indexing.write_chunks(session, document_id, chunks)
+        # The old vectors describe the old chunks. `index` publishes the new ones.
+        self.indexing.vectors.remove(document_id)
 
     def _fail(self, document_id: str, code: str, message: str) -> None:
+        self.indexing.vectors.remove(document_id)
         with self.sessions.begin() as session:
             self._clear_content(session, document_id)
             session.execute(
@@ -247,21 +260,15 @@ class IngestionService:
                     chunk_count=0,
                     warnings=[],
                     timings_ms={},
+                    index_status=IndexStatus.PENDING,
+                    index_error=None,
                     processed_at=utcnow(),
                 )
             )
 
-    def load_blocks(self, session: Session, document_id: str) -> list[Block]:
-        rows = session.scalars(
-            select(DocumentBlock)
-            .where(DocumentBlock.document_id == document_id)
-            .order_by(DocumentBlock.index)
-        )
-        return [Block.model_validate(row, from_attributes=True) for row in rows]
-
 
 class IngestionWorker:
-    """Processes one document at a time in a background thread.
+    """Processes and indexes one document at a time in a background thread.
 
     The queue holds only ids. The database is the source of truth, so nothing is lost when
     the server stops.
@@ -273,7 +280,7 @@ class IngestionWorker:
         self._thread = threading.Thread(target=self._run, name="ingestion", daemon=True)
 
     def start(self) -> None:
-        for document_id in self._service.recover():
+        for document_id in [*self._service.recover(), *self._service.indexing.restore()]:
             self.submit(document_id)
         self._thread.start()
 
@@ -288,5 +295,6 @@ class IngestionWorker:
         while (document_id := self._queue.get()) is not None:
             try:
                 self._service.process(document_id)
+                self._service.indexing.index(document_id)
             except Exception:  # such as a full disk: keep the worker alive for the rest
                 logger.exception("The worker could not record a result for %s", document_id)
