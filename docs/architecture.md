@@ -11,9 +11,9 @@ flowchart LR
     V --> Q[Background worker]
     Q --> X[Extraction in its own process]
     X --> C[Chunking]
-    C --> DB[(SQLite)]
-    C -.-> E[Embeddings, phase 2]:::planned
-    E -.-> I[(Vector index, phase 2)]:::planned
+    C --> E[Embedding model]
+    E --> DB[(SQLite: text and vectors)]
+    DB --> I[FAISS index in memory]
     I -.-> R[Hybrid retrieval and reranking, phase 3]:::planned
     DB -.-> R
     R -.-> G[Grounded answers and citation checks, phase 4]:::planned
@@ -35,6 +35,9 @@ flowchart LR
 5. **Chunk.** Blocks are grouped into passages for retrieval.
 6. **Save.** Blocks, chunks and status change in one transaction. The document ends as `ready` or
    `failed`.
+7. **Index.** Chunks without a vector are embedded in batches, and each batch is saved. Then the
+   vectors of the document are added to the search index. This has its own status, so a document
+   stays readable when the model is not available.
 
 ## Code map
 
@@ -47,6 +50,9 @@ flowchart LR
 | `backend/app/ingestion/runner.py` | Runs an extractor in a child process with a timeout |
 | `backend/app/ingestion/service.py` | Document life cycle and the background worker |
 | `backend/app/chunking/` | Chunking methods and token counting |
+| `backend/app/embeddings/` | The known embedding models and the code that runs them |
+| `backend/app/indexing/` | Keeps chunks, vectors and the search index in step |
+| `backend/evaluation/` | Scripts that measure quality on known questions |
 | `backend/app/models.py`, `migrations/` | Database tables and their history |
 | `frontend/src/pages/`, `components/` | Library page, document page and their parts |
 
@@ -70,6 +76,26 @@ Alembic keep a later move to PostgreSQL small.
 **A worker thread instead of a task queue.** Celery or Redis would add a service to install and run
 without a benefit at this size.
 
+**Vectors live in SQLite, FAISS only searches.** A separate index file could disagree with the
+database after a crash. Here, a chunk and its vector are deleted in the same transaction, and the
+FAISS index is rebuilt from the database at start. For 100,000 vectors, building it took about 0.1
+seconds and one exact search about 5 ms on a 4-core server, so an approximate index would only add
+error.
+
+**Every vector is stored with its model and the exact version of the weights.** Only vectors of the
+configured model are loaded. When the model changes, documents are indexed again and the old vectors
+are removed, one document at a time.
+
+**A chunk's id is a hash of its position, context and text.** After reprocessing, unchanged chunks
+keep their id and therefore their vector.
+
+**Chunks are measured with the model's own tokenizer.** A model silently ignores text beyond its
+limit. Chunk sizes above that limit are refused, and the section name is shortened before any of
+the text would be lost.
+
+**The model is not replaced when it cannot be loaded.** The document is marked as not indexed, with
+the reason and a way to try again.
+
 **No agent framework.** The planned steps run in a fixed order. This will be reconsidered in Phase 5
 if a feature needs to decide its own next step.
 
@@ -84,6 +110,8 @@ if a feature needs to decide its own next step.
 - Requests must be addressed to an allowed host, and changes must come from an allowed origin. This
   protects a local API from other websites open in the same browser.
 - Only PDFs open in the browser. Other files download.
+- Model weights are pinned to one version and loaded only in the `safetensors` format, which cannot
+  run code.
 - User accounts, ownership and rate limits come in Phase 9.
 
 ## Licensing note

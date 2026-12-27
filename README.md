@@ -3,9 +3,10 @@
 A document intelligence platform. The goal is to answer questions across many documents, with
 every statement backed by a citation that can be checked against the original page.
 
-**Status: Phase 1 of 9, document ingestion.** You can upload documents, see exactly what was
-extracted from them, and inspect how the text is split for retrieval. Search and question
-answering are not built yet. See the [roadmap](docs/roadmap.md).
+**Status: Phase 2 of 9, embeddings and vector index.** You can upload documents, see exactly what
+was extracted from them, inspect how the text is split, and test which passages are closest in
+meaning to a sentence. Full search and question answering are not built yet. See the
+[roadmap](docs/roadmap.md).
 
 ![A PDF beside its chunks, opened at the page a chunk came from](docs/images/document.png)
 
@@ -17,10 +18,15 @@ answering are not built yet. See the [roadmap](docs/roadmap.md).
 - **PDF:** headings, tables, removal of running headers and footers, detection of scanned pages,
   optional OCR.
 - **DOCX:** heading levels, lists, tables with merged cells, tracked insertions, content controls.
-- **Four chunking methods** (by section, by sentence, recursive, fixed size) that you can preview
-  on a document before saving.
+- **Five chunking methods** (by section, by topic, by sentence, recursive, fixed size) that you can
+  preview on a document before saving.
+- **Vector index:** Sentence Transformers embeddings, stored in SQLite and searched with FAISS.
+  Only new or changed chunks are embedded, and vectors of different models are never mixed.
+- **Private:** the embedding model runs on your computer. Documents are not sent anywhere.
 - **Checks on uploads:** type, content, size, unpacked size, macros and duplicates.
 - **Clear failures:** damaged, empty, scanned and password-protected files each say what is wrong.
+
+![The index page, with the chunks closest to a question](docs/images/index.png)
 
 ## Run it on your computer
 
@@ -49,11 +55,18 @@ npm install
 npm run dev
 ```
 
+The first installation takes a while, because it includes PyTorch. The first document you add also
+downloads the embedding model (about 130 MB) from Hugging Face. After that it works offline.
+
 Open <http://localhost:5173>. The API documentation is at <http://127.0.0.1:8000/docs>.
 
 ### Settings
 
 Everything has a default. To change something, copy `backend/.env.example` to `backend/.env`.
+
+The embedding model is set with `DOCUMIND_EMBEDDING_MODEL`. After a change, the API indexes every
+document again in the background when it restarts. See the
+[model comparison](docs/embedding-models.md).
 
 ### OCR for scanned PDFs (optional)
 
@@ -74,7 +87,10 @@ npm test
 npm run build
 ```
 
-The OCR test is skipped when Tesseract is not installed.
+The OCR test is skipped when Tesseract is not installed. Most tests use a small stand-in for the
+embedding model. To also test the real one, run `$env:DOCUMIND_TEST_MODEL = "1"` before `pytest`.
+
+To repeat the model comparison, run `python -m evaluation.compare_models` in `backend`.
 
 ## API
 
@@ -89,6 +105,9 @@ The OCR test is skipped when Tesseract is not installed.
 | GET | `/api/documents/{id}/blocks` | Extracted text with locations |
 | GET | `/api/documents/{id}/chunks` | Saved chunks |
 | POST | `/api/documents/{id}/chunks/preview` | Try chunking settings without saving |
+| GET | `/api/index` | The embedding model and how much of the library is indexed |
+| POST | `/api/index/nearest` | The chunks closest in meaning to a text, for testing the index |
+| POST | `/api/index/retry` | Index documents again that failed |
 | GET | `/api/config`, `/api/health` | Limits for the web app, and a health check |
 
 Errors always look like `{"error": {"code", "message", "details"}}`.
@@ -100,9 +119,11 @@ Errors always look like `{"error": {"code", "message", "details"}}`.
 - PDF headings are inferred from font size and weight. Unusual layouts can be misread.
 - PDF tables need ruling lines to be recognised. Rows without lines between them can be merged.
 - Footnotes in Word files are reported but not extracted.
-- Token counts are estimates until Phase 2 brings in the tokenizer of the embedding model.
+- The available embedding models are made for English.
+- `/api/index/nearest` always returns the closest chunks, even when none is relevant.
 
 ## More
 
 - [Architecture and design decisions](docs/architecture.md)
+- [Embedding model comparison](docs/embedding-models.md)
 - [Roadmap](docs/roadmap.md)

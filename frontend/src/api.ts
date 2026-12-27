@@ -4,6 +4,8 @@ import type {
   ChunkingConfig,
   ChunkPage,
   DocumentInfo,
+  IndexInfo,
+  NearestChunk,
   Page,
 } from './types'
 
@@ -70,6 +72,11 @@ export const api = {
     request<ChunkPage>(`/documents/${id}/chunks?${page(limit, offset)}`),
   previewChunks: (id: string, config: ChunkingConfig, limit: number, offset: number) =>
     request<ChunkPage>(`/documents/${id}/chunks/preview?${page(limit, offset)}`, post(config)),
+
+  index: () => request<IndexInfo>('/index'),
+  nearest: (text: string) =>
+    request<{ items: NearestChunk[]; took_ms: number }>('/index/nearest', post({ text, limit: 5 })),
+  retryIndex: () => request<{ queued: number }>('/index/retry', post()),
 
   fileUrl: (id: string) => `/api/documents/${id}/file`,
 }

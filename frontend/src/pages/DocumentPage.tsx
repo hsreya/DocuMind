@@ -7,7 +7,7 @@ import { ChunksPanel } from '../components/ChunksPanel'
 import { ConfirmDelete } from '../components/ConfirmDelete'
 import { DetailsPanel } from '../components/DetailsPanel'
 import { TextPanel } from '../components/TextPanel'
-import { Loading, Notice, StatusBadge } from '../components/ui'
+import { isWorking, Loading, Notice, StatusBadge } from '../components/ui'
 import { errorMessage, useLoad, usePolling } from '../hooks'
 import type { ChunkingConfig } from '../types'
 
@@ -28,7 +28,8 @@ function DocumentView({ id }: { id: string }) {
   const [deleting, setDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  const working = document?.status === 'queued' || document?.status === 'processing'
+  const reading = document?.status === 'queued' || document?.status === 'processing'
+  const working = document !== null && isWorking(document)
   usePolling(reload, working)
 
   async function reprocess(chunking?: ChunkingConfig) {
@@ -71,7 +72,7 @@ function DocumentView({ id }: { id: string }) {
         <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight break-words">{document.filename}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted">
-            <StatusBadge status={document.status} />
+            <StatusBadge document={document} />
             {document.title && document.title !== document.filename && (
               <span>{document.title}</span>
             )}
@@ -97,6 +98,18 @@ function DocumentView({ id }: { id: string }) {
         <Notice kind="error">{actionError ?? errorMessage(error)}</Notice>
       )}
       {document.error_message && <Notice kind="error">{document.error_message}</Notice>}
+      {document.index_error && (
+        <Notice
+          kind="warning"
+          action={
+            <Link to="/index" className="shrink-0 font-medium underline">
+              Open the index page
+            </Link>
+          }
+        >
+          You can read this document, but it is not in the index. {document.index_error}
+        </Notice>
+      )}
       {document.warnings.map((warning) => (
         <Notice key={warning.code} kind="warning">
           {warning.message}
@@ -137,7 +150,7 @@ function DocumentView({ id }: { id: string }) {
             {tab === 'Details' ? (
               <DetailsPanel document={document} />
             ) : document.status !== 'ready' ? (
-              working ? (
+              reading ? (
                 <Loading label="Reading the document" />
               ) : (
                 <p className="p-6 text-sm text-muted">There is no text to show.</p>

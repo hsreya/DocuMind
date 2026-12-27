@@ -1,22 +1,36 @@
 import { CircleAlert, LoaderCircle, TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import type { DocumentStatus } from '../types'
+import type { DocumentInfo } from '../types'
 
-const STATUS: Record<DocumentStatus, { label: string; style: string }> = {
+const STATUS = {
   queued: { label: 'Queued', style: 'bg-stone-100 text-stone-700' },
   processing: { label: 'Processing', style: 'bg-sky-50 text-sky-800' },
+  indexing: { label: 'Indexing', style: 'bg-sky-50 text-sky-800' },
+  not_indexed: { label: 'Not indexed', style: 'bg-amber-50 text-amber-900' },
   ready: { label: 'Ready', style: 'bg-accent-soft text-accent' },
   failed: { label: 'Failed', style: 'bg-red-50 text-red-800' },
 }
 
-export function StatusBadge({ status }: { status: DocumentStatus }) {
+type State = Pick<DocumentInfo, 'status' | 'index_status'>
+
+/** Reading and indexing are separate steps. This gives the one state a person cares about. */
+export function displayStatus({ status, index_status }: State): keyof typeof STATUS {
+  if (status !== 'ready' || index_status === 'indexed') return status
+  return index_status === 'failed' ? 'not_indexed' : 'indexing'
+}
+
+export const isWorking = (document: State) =>
+  ['queued', 'processing', 'indexing'].includes(displayStatus(document))
+
+export function StatusBadge({ document }: { document: State }) {
+  const status = displayStatus(document)
   const { label, style } = STATUS[status]
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${style}`}
     >
-      {status === 'processing' && <LoaderCircle className="size-3 animate-spin" aria-hidden />}
+      {(status === 'processing' || status === 'indexing') && <LoaderCircle className="size-3 animate-spin" aria-hidden />}
       {label}
     </span>
   )

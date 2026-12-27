@@ -12,6 +12,7 @@ const LIMIT = 50
 const STRATEGIES: Record<ChunkingStrategy, string> = {
   structure: 'By section',
   sentence: 'By sentence',
+  semantic: 'By topic',
   recursive: 'Recursive',
   fixed: 'Fixed size',
 }
@@ -20,9 +21,9 @@ const same = (a: ChunkingConfig, b: ChunkingConfig) =>
   a.strategy === b.strategy && a.chunk_size === b.chunk_size && a.chunk_overlap === b.chunk_overlap
 
 /** Mirrors the limits of the API, so mistakes show before a request is made. */
-export function checkChunking(config: ChunkingConfig): string | null {
-  if (!(config.chunk_size >= 50 && config.chunk_size <= 2000))
-    return 'Maximum tokens must be between 50 and 2000.'
+export function checkChunking(config: ChunkingConfig, largest: number): string | null {
+  if (!(config.chunk_size >= 50 && config.chunk_size <= largest))
+    return `Maximum tokens must be between 50 and ${largest}.`
   if (!(config.chunk_overlap >= 0 && config.chunk_overlap <= Math.floor(config.chunk_size / 2)))
     return 'Overlap must be between 0 and half of the maximum.'
   return null
@@ -43,8 +44,10 @@ export function ChunksPanel({
   const [offset, setOffset] = useState(0)
   const [applying, setApplying] = useState(false)
 
+  const estimated = document.token_counter?.startsWith('estimate') ?? true
   const isPreview = !same(shown, saved)
-  const problem = checkChunking(draft)
+  const { data: config } = useLoad(api.config)
+  const problem = checkChunking(draft, config?.max_chunk_tokens ?? 2000)
   const { data, error } = useLoad(
     useCallback(
       () =>
@@ -151,7 +154,7 @@ export function ChunksPanel({
       ) : (
         <>
           <p className="px-4 pt-4 text-sm text-muted">
-            {plural(data.stats.count, 'chunk')}. Tokens (estimated): {data.stats.min_tokens}{' '}
+            {plural(data.stats.count, 'chunk')}. {estimated ? 'Tokens (estimated)' : 'Tokens'}: {data.stats.min_tokens}{' '}
             smallest, {data.stats.median_tokens} median, {data.stats.max_tokens} largest.
           </p>
           <ol className="space-y-3 p-4">

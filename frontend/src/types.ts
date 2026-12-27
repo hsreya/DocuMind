@@ -1,6 +1,7 @@
 export type FileType = 'pdf' | 'docx' | 'txt' | 'md'
 export type DocumentStatus = 'queued' | 'processing' | 'ready' | 'failed'
-export type ChunkingStrategy = 'fixed' | 'recursive' | 'sentence' | 'structure'
+export type IndexStatus = 'pending' | 'indexing' | 'indexed' | 'failed'
+export type ChunkingStrategy = 'fixed' | 'recursive' | 'sentence' | 'structure' | 'semantic'
 
 export interface ChunkingConfig {
   strategy: ChunkingStrategy
@@ -34,6 +35,10 @@ export interface DocumentInfo {
   extraction: Record<string, unknown>
   warnings: DocumentWarning[]
   timings_ms: Record<string, number>
+  index_status: IndexStatus
+  index_error: string | null
+  embedding_model: string | null
+  embedded_count: number
   created_at: string
   processed_at: string | null
 }
@@ -78,5 +83,21 @@ export interface AppConfig {
   extensions: string[]
   ocr_enabled: boolean
   chunking: ChunkingConfig
+  max_chunk_tokens: number
   chunking_strategies: ChunkingStrategy[]
+}
+
+export interface IndexInfo {
+  embedding_model: string
+  model_key: string
+  dimensions: number
+  max_chunk_tokens: number
+  vectors: number
+  documents: Record<IndexStatus, number>
+}
+
+export interface NearestChunk extends Chunk {
+  document_id: string
+  document_name: string
+  similarity: number
 }

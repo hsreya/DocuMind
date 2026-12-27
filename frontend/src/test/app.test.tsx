@@ -6,9 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as apiModule from '../api'
 import { App } from '../App'
 import { checkChunking } from '../components/ChunksPanel'
+import { displayStatus } from '../components/ui'
 import { MarkdownTable } from '../components/MarkdownTable'
 import { formatLocation } from '../format'
-import type { Chunk, DocumentInfo } from '../types'
+import type { Chunk, DocumentInfo, IndexInfo } from '../types'
 import { config, makeDocument } from './fixtures'
 
 const { api, ApiError } = apiModule
@@ -178,6 +179,53 @@ describe('document', () => {
   })
 })
 
+describe('index', () => {
+  const info: IndexInfo = {
+    embedding_model: 'BAAI/bge-small-en-v1.5',
+    model_key: 'BAAI/bge-small-en-v1.5@1',
+    dimensions: 384,
+    max_chunk_tokens: 510,
+    vectors: 2,
+    documents: { pending: 0, indexing: 0, indexed: 1, failed: 0 },
+  }
+
+  it('finds the closest chunks and links to their document', async () => {
+    vi.spyOn(api, 'index').mockResolvedValue(info)
+    const nearest = vi.spyOn(api, 'nearest').mockResolvedValue({
+      items: [{ ...chunk({}), document_id: 'd1', document_name: 'policy.pdf', similarity: 0.812 }],
+      took_ms: 12,
+    })
+    open('/index')
+    await userEvent.type(await screen.findByLabelText('Text to compare'), 'incident deadline')
+    await userEvent.click(screen.getByRole('button', { name: 'Find closest chunks' }))
+    expect(await screen.findByText('0.812')).toBeInTheDocument()
+    expect(nearest).toHaveBeenCalledWith('incident deadline')
+    expect(screen.getByRole('link', { name: 'policy.pdf' })).toHaveAttribute(
+      'href',
+      '/documents/d1',
+    )
+  })
+
+  it('can retry documents that failed', async () => {
+    vi.spyOn(api, 'index').mockResolvedValue({
+      ...info,
+      documents: { ...info.documents, failed: 2 },
+    })
+    const retry = vi.spyOn(api, 'retryIndex').mockResolvedValue({ queued: 2 })
+    open('/index')
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalled()
+  })
+
+  it('shows one status for reading and indexing', () => {
+    const status = (change: Partial<DocumentInfo>) => displayStatus(makeDocument(change))
+    expect(status({})).toBe('ready')
+    expect(status({ index_status: 'pending' })).toBe('indexing')
+    expect(status({ index_status: 'failed' })).toBe('not_indexed')
+    expect(status({ status: 'failed', index_status: 'pending' })).toBe('failed')
+  })
+})
+
 describe('helpers', () => {
   const none = { page_start: null, page_end: null, line_start: null, line_end: null }
 
@@ -188,9 +236,10 @@ describe('helpers', () => {
   })
 
   it('checks chunk settings', () => {
-    expect(checkChunking(config.chunking)).toBeNull()
-    expect(checkChunking({ ...config.chunking, chunk_size: Number.NaN })).not.toBeNull()
-    expect(checkChunking({ ...config.chunking, chunk_overlap: 200 })).not.toBeNull()
+    expect(checkChunking(config.chunking, 510)).toBeNull()
+    expect(checkChunking({ ...config.chunking, chunk_size: Number.NaN }, 510)).not.toBeNull()
+    expect(checkChunking({ ...config.chunking, chunk_overlap: 200 }, 510)).not.toBeNull()
+    expect(checkChunking({ ...config.chunking, chunk_size: 511 }, 510)).toMatch(/50 and 510/)
   })
 
   it('shows table cells as text, including escaped pipes and HTML', () => {

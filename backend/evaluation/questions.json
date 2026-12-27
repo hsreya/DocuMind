@@ -1,0 +1,40 @@
+{
+  "documents": {
+    "tracemonkey": {
+      "file": "tracemonkey.pdf",
+      "url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/tracemonkey.pdf",
+      "sha256": "3662ff519e485810520552bf301d8c3b2b917fd2f83303f4965d7abed367e113"
+    },
+    "faa": {
+      "file": "faa-737-max-proposed-rule.pdf",
+      "url": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/federal-register-2020-17221.pdf",
+      "sha256": "ac419e4e084ea7a7a33a7be3f129dd07bc705b1a9e45ad751e33357f17d60f5c"
+    }
+  },
+  "questions": [
+    { "document": "tracemonkey", "question": "Why is it hard to generate fast code for languages without static types?", "evidence": ["Since no concrete type information is available", "the types of expressions may vary at runtime"] },
+    { "document": "tracemonkey", "question": "What range of speedups is claimed for programs that can be traced?", "evidence": ["with a 2x-20x speedup for traceable programs", "achieving 2x-20x speedups on many programs"] },
+    { "document": "tracemonkey", "question": "Which existing interpreter was the work built on?", "evidence": ["for an existing JavaScript interpreter, SpiderMonkey", "based on the SpiderMonkey JavaScript interpreter"] },
+    { "document": "tracemonkey", "question": "What happens when an assumption checked in compiled code turns out to be wrong?", "evidence": ["If one of the guards fails"] },
+    { "document": "tracemonkey", "question": "How many times must a loop run before recording begins?", "evidence": ["(2 in the current implementation)"] },
+    { "document": "tracemonkey", "question": "How long does the system wait before trying again after a recording failed?", "evidence": ["(32 in our implementation)"] },
+    { "document": "tracemonkey", "question": "Can code that throws exceptions be compiled?", "evidence": ["does not currently support recording throwing and catching of arbitrary exceptions"] },
+    { "document": "tracemonkey", "question": "How are whole numbers handled when the language only has floating point?", "evidence": ["JavaScript has no integer type", "we support two representations for numbers"] },
+    { "document": "tracemonkey", "question": "What remembers that a variable should not be treated as an integer?", "evidence": ["we consult the oracle before specializing values to integers"] },
+    { "document": "tracemonkey", "question": "How is looking up an object's property made cheap?", "evidence": ["the guard is a simple equality check on the object shape"] },
+    { "document": "tracemonkey", "question": "What does the sample program compute?", "evidence": ["computes the first 100 prime numbers"] },
+    { "document": "tracemonkey", "question": "What does the algorithm do when it meets an inner loop that has no compiled tree yet?", "evidence": ["we simply abort recording the first trace"] },
+    { "document": "faa", "question": "How many people died in the crash in Indonesia?", "evidence": ["resulting in 189 fatalities"] },
+    { "document": "faa", "question": "How many people were killed in the Ethiopian accident?", "evidence": ["resulting in 157 fatalities"] },
+    { "document": "faa", "question": "By when must the public send its comments?", "evidence": ["by September 21, 2020"] },
+    { "document": "faa", "question": "On which date was flying these aircraft banned in the United States?", "evidence": ["On March 13, 2019, the FAA issued an Emergency Order of Prohibition"] },
+    { "document": "faa", "question": "Who at the FAA is the contact for the proposal about Boeing airplanes?", "evidence": ["Ian Won, Manager"] },
+    { "document": "faa", "question": "How often may the automatic nose-down system trigger in a single event?", "evidence": ["permit only one activation of MCAS per sensed high AOA event", "limit the number of MCAS activations to one per high AOA event"] },
+    { "document": "faa", "question": "What will the software do when the two sensors give different readings?", "evidence": ["the FCC would disable the speed trim system (STS)"] },
+    { "document": "faa", "question": "What is the angle of attack?", "evidence": ["is the angle at which the airplane wing meets the oncoming air"] },
+    { "document": "faa", "question": "Is a test flight needed before passengers fly again?", "evidence": ["the FAA proposes to mandate an operational readiness flight"] },
+    { "document": "faa", "question": "What was wrong with the wiring near the tail?", "evidence": ["does not meet the criteria specified in"] },
+    { "document": "faa", "question": "Which other countries' regulators help assess pilot training?", "evidence": ["Transport Canada Civil Aviation (TCCA)"] },
+    { "document": "faa", "question": "What happens to trade secrets sent in with a comment?", "evidence": ["CBI is exempt from public disclosure"] }
+  ]
+}

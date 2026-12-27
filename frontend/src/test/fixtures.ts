@@ -5,7 +5,8 @@ export const config: AppConfig = {
   extensions: ['.pdf', '.docx', '.txt', '.md'],
   ocr_enabled: false,
   chunking: { strategy: 'structure', chunk_size: 350, chunk_overlap: 50 },
-  chunking_strategies: ['fixed', 'recursive', 'sentence', 'structure'],
+  max_chunk_tokens: 510,
+  chunking_strategies: ['fixed', 'recursive', 'sentence', 'structure', 'semantic'],
 }
 
 export const makeDocument = (change: Partial<DocumentInfo> = {}): DocumentInfo => ({
@@ -28,6 +29,10 @@ export const makeDocument = (change: Partial<DocumentInfo> = {}): DocumentInfo =
   extraction: {},
   warnings: [],
   timings_ms: { extraction: 10, chunking: 1 },
+  index_status: 'indexed',
+  index_error: null,
+  embedding_model: 'model@1',
+  embedded_count: 2,
   created_at: '2026-01-01T10:00:00Z',
   processed_at: '2026-01-01T10:00:01Z',
   ...change,

@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 
 import { api } from '../api'
 import { ConfirmDelete } from '../components/ConfirmDelete'
-import { Loading, Notice, Pager, StatusBadge } from '../components/ui'
+import { isWorking, Loading, Notice, Pager, StatusBadge } from '../components/ui'
 import { UploadPanel } from '../components/UploadPanel'
 import { formatBytes, formatDate, plural } from '../format'
 import { errorMessage, useLoad, usePolling } from '../hooks'
@@ -35,8 +35,7 @@ export function LibraryPage() {
     ),
   )
   const items = documents.data?.items ?? []
-  const working = items.some((d) => d.status === 'queued' || d.status === 'processing')
-  usePolling(documents.reload, working)
+  usePolling(documents.reload, items.some(isWorking))
 
   const error = documents.error ?? config.error
   const filtered = query !== '' || status !== ''
@@ -153,13 +152,16 @@ function Row({ document, onDelete }: { document: DocumentInfo; onDelete: () => v
         {document.error_message && (
           <p className="mt-0.5 text-sm text-red-800">{document.error_message}</p>
         )}
+        {document.index_error && (
+          <p className="mt-0.5 text-sm text-amber-800">{document.index_error}</p>
+        )}
         {document.warnings.length > 0 && (
           <p className="mt-0.5 text-sm text-amber-800">
             {plural(document.warnings.length, 'warning')}
           </p>
         )}
       </div>
-      <StatusBadge status={document.status} />
+      <StatusBadge document={document} />
       <button
         className="rounded p-2 text-muted hover:bg-red-50 hover:text-red-800"
         aria-label={`Delete ${document.filename}`}
