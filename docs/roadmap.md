@@ -6,16 +6,20 @@ Each phase ends with tests and a review before the next one starts.
 | --- | --- | --- |
 | 1. Ingestion | Upload, extraction, validation, chunking, library and document pages | Done |
 | 2. Embeddings and index | Sentence Transformers, a persistent vector index, incremental updates, model versions, semantic chunking | Done |
-| 3. Retrieval | Semantic search, BM25, rank fusion, reranking, query rewriting, filters, collections, diagnostics | Next |
-| 4. Grounded answers | Streaming answers from Gemini or Groq, validated citations, a clear "not enough evidence" answer | Planned |
+| 3. Retrieval | Semantic search, BM25, rank fusion, reranking, filters, collections, context selection, diagnostics | Done |
+| 4. Grounded answers | Query rewriting, streaming answers from Gemini or Groq, validated citations, a clear "not enough evidence" answer | Next |
 | 5. Multi-document | Comparison, contradictions, structured extraction, summaries, research reports | Planned |
 | 6. Conversations | Sessions, history, follow-up questions | Planned |
 | 7. Document understanding | Classification, entities, knowledge graph, version comparison | Planned |
 | 8. Evaluation | Retrieval and answer metrics on a test set, method comparisons, latency, dashboard | Planned |
 | 9. Production | Accounts, access control, rate limits, deployment | Planned |
 
+Query rewriting moved from Phase 3 to Phase 4, because it needs the language model that Phase 4
+adds. It will be measured against the results of Phase 3. Resolving follow-up questions such as
+"and for contractors?" needs a conversation, so it belongs to Phase 6.
+
 Two parts of later phases start early, because they are hard to add at the end:
 
-- **Evaluation:** a small set of questions with their expected passages exists since Phase 2. Phase 3
-  extends it, so that hybrid search and reranking are chosen from measurements.
+- **Evaluation:** a set of questions with their expected passages decides which search methods are
+  used. See [search quality](search-quality.md).
 - **Prompt injection defence:** it is designed together with the first prompt in Phase 4.

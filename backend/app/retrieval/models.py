@@ -1,10 +1,9 @@
 """What a search takes and returns inside the application."""
 
 from dataclasses import dataclass, field
-from datetime import date
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from app.ingestion.models import FileType
 from app.models import DocumentChunk
@@ -22,8 +21,9 @@ class SearchFilters(BaseModel):
     document_ids: list[str] | None = Field(default=None, max_length=500)
     collection_ids: list[str] | None = Field(default=None, max_length=100)
     file_types: list[FileType] | None = None
-    added_from: date | None = Field(default=None, description="First day, in UTC")
-    added_to: date | None = Field(default=None, description="Last day, in UTC")
+    # Moments, not dates, because only the caller knows in which time zone a day starts.
+    added_from: AwareDatetime | None = None
+    added_before: AwareDatetime | None = None
     section: str | None = Field(default=None, max_length=200, description="Part of a heading")
     page_from: int | None = Field(default=None, ge=1)
     page_to: int | None = Field(default=None, ge=1)
@@ -32,8 +32,8 @@ class SearchFilters(BaseModel):
     def _ranges_are_ordered(self) -> "SearchFilters":
         if self.page_from and self.page_to and self.page_from > self.page_to:
             raise ValueError("page_from must not be after page_to")
-        if self.added_from and self.added_to and self.added_from > self.added_to:
-            raise ValueError("added_from must not be after added_to")
+        if self.added_from and self.added_before and self.added_from > self.added_before:
+            raise ValueError("added_from must not be after added_before")
         return self
 
 

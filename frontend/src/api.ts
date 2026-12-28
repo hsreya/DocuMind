@@ -3,10 +3,12 @@ import type {
   Block,
   ChunkingConfig,
   ChunkPage,
+  Collection,
   DocumentInfo,
   IndexInfo,
-  NearestChunk,
   Page,
+  SearchRequest,
+  SearchResponse,
 } from './types'
 
 export class ApiError extends Error {
@@ -43,22 +45,30 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (response.status === 204 ? undefined : await response.json()) as T
 }
 
-const post = (body?: unknown): RequestInit => ({
-  method: 'POST',
+const send = (method: string, body?: unknown): RequestInit => ({
+  method,
   ...(body === undefined
     ? {}
     : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
 })
+const post = (body?: unknown) => send('POST', body)
 
 const page = (limit: number, offset: number) => `limit=${limit}&offset=${offset}`
 
 export const api = {
   config: () => request<AppConfig>('/config'),
 
-  documents: (query: { q?: string; status?: string; limit: number; offset: number }) => {
+  documents: (query: {
+    q?: string
+    status?: string
+    collection?: string
+    limit: number
+    offset: number
+  }) => {
     const params = new URLSearchParams(page(query.limit, query.offset))
     if (query.q) params.set('q', query.q)
     if (query.status) params.set('status', query.status)
+    if (query.collection) params.set('collection_id', query.collection)
     return request<Page<DocumentInfo>>(`/documents?${params}`)
   },
   document: (id: string) => request<DocumentInfo>(`/documents/${id}`),
@@ -74,11 +84,32 @@ export const api = {
     request<ChunkPage>(`/documents/${id}/chunks/preview?${page(limit, offset)}`, post(config)),
 
   index: () => request<IndexInfo>('/index'),
-  nearest: (text: string) =>
-    request<{ items: NearestChunk[]; took_ms: number }>('/index/nearest', post({ text, limit: 5 })),
   retryIndex: () => request<{ queued: number }>('/index/retry', post()),
 
+  search: (body: SearchRequest) => request<SearchResponse>('/search', post(body)),
+
+  collections: async () => (await request<{ items: Collection[] }>('/collections')).items,
+  createCollection: (name: string) => request<Collection>('/collections', post({ name })),
+  renameCollection: (id: string, name: string) =>
+    request<Collection>(`/collections/${id}`, send('PATCH', { name })),
+  setCollectionDocuments: (id: string, documentIds: string[]) =>
+    request<Collection>(
+      `/collections/${id}/documents`,
+      send('PUT', { document_ids: documentIds }),
+    ),
+  removeCollection: (id: string) => request<void>(`/collections/${id}`, { method: 'DELETE' }),
+
   fileUrl: (id: string) => `/api/documents/${id}/file`,
+}
+
+/** Every document, for lists to choose from. The API returns them in pages. */
+export async function allDocuments(): Promise<DocumentInfo[]> {
+  const items: DocumentInfo[] = []
+  for (;;) {
+    const { items: more, total } = await api.documents({ limit: 200, offset: items.length })
+    items.push(...more)
+    if (more.length === 0 || items.length >= total) return items
+  }
 }
 
 /** fetch() cannot report upload progress, so this uses XMLHttpRequest. */

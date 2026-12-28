@@ -3,10 +3,12 @@
 A document intelligence platform. The goal is to answer questions across many documents, with
 every statement backed by a citation that can be checked against the original page.
 
-**Status: Phase 2 of 9, embeddings and vector index.** You can upload documents, see exactly what
-was extracted from them, inspect how the text is split, and test which passages are closest in
-meaning to a sentence. Full search and question answering are not built yet. See the
-[roadmap](docs/roadmap.md).
+**Status: Phase 3 of 9, search.** You can upload documents, see exactly what was extracted from
+them, group them in collections, and find passages by meaning and by words. Every result links to
+its page and explains its place in the list. Answers written by a language model are the next
+phase. See the [roadmap](docs/roadmap.md).
+
+![Search results with their page, section and ranking](docs/images/search.png)
 
 ![A PDF beside its chunks, opened at the page a chunk came from](docs/images/document.png)
 
@@ -22,11 +24,16 @@ meaning to a sentence. Full search and question answering are not built yet. See
   preview on a document before saving.
 - **Vector index:** Sentence Transformers embeddings, stored in SQLite and searched with FAISS.
   Only new or changed chunks are embedded, and vectors of different models are never mixed.
-- **Private:** the embedding model runs on your computer. Documents are not sent anywhere.
+- **Hybrid search:** vector search for meaning, BM25 for exact words and codes, combined with
+  reciprocal rank fusion. A cross-encoder then reads the best results and puts them in order.
+- **Filters:** collection, document, file type, date added, section and pages.
+- **Passages for an answer:** the results a language model would get within a token limit, without
+  duplicates and with neighbouring chunks joined.
+- **Measured:** the methods are compared on 72 questions with known answers. See the
+  [results](docs/search-quality.md).
+- **Private:** the models run on your computer. Documents are not sent anywhere.
 - **Checks on uploads:** type, content, size, unpacked size, macros and duplicates.
 - **Clear failures:** damaged, empty, scanned and password-protected files each say what is wrong.
-
-![The index page, with the chunks closest to a question](docs/images/index.png)
 
 ## Run it on your computer
 
@@ -55,8 +62,9 @@ npm install
 npm run dev
 ```
 
-The first installation takes a while, because it includes PyTorch. The first document you add also
-downloads the embedding model (about 130 MB) from Hugging Face. After that it works offline.
+The first installation takes a while, because it includes PyTorch. The first document you add
+downloads the embedding model (about 130 MB) from Hugging Face, and the first search downloads the
+reranking model (about 90 MB). After that everything works offline.
 
 Open <http://localhost:5173>. The API documentation is at <http://127.0.0.1:8000/docs>.
 
@@ -65,8 +73,8 @@ Open <http://localhost:5173>. The API documentation is at <http://127.0.0.1:8000
 Everything has a default. To change something, copy `backend/.env.example` to `backend/.env`.
 
 The embedding model is set with `DOCUMIND_EMBEDDING_MODEL`. After a change, the API indexes every
-document again in the background when it restarts. See the
-[model comparison](docs/embedding-models.md).
+document again in the background when it restarts. The reranking model is set with
+`DOCUMIND_RERANKER_MODEL`. See the [measurements](docs/search-quality.md).
 
 ### OCR for scanned PDFs (optional)
 
@@ -88,9 +96,10 @@ npm run build
 ```
 
 The OCR test is skipped when Tesseract is not installed. Most tests use a small stand-in for the
-embedding model. To also test the real one, run `$env:DOCUMIND_TEST_MODEL = "1"` before `pytest`.
+two models. To also test the real ones, run `$env:DOCUMIND_TEST_MODEL = "1"` before `pytest`.
 
-To repeat the model comparison, run `python -m evaluation.compare_models` in `backend`.
+To repeat the measurements, run `python -m evaluation.compare_search` in `backend`. Add `--help` to
+see the options.
 
 ## API
 
@@ -105,8 +114,11 @@ To repeat the model comparison, run `python -m evaluation.compare_models` in `ba
 | GET | `/api/documents/{id}/blocks` | Extracted text with locations |
 | GET | `/api/documents/{id}/chunks` | Saved chunks |
 | POST | `/api/documents/{id}/chunks/preview` | Try chunking settings without saving |
-| GET | `/api/index` | The embedding model and how much of the library is indexed |
-| POST | `/api/index/nearest` | The chunks closest in meaning to a text, for testing the index |
+| POST | `/api/search` | Find passages, with filters, scores, timings and passages for an answer |
+| GET, POST | `/api/collections` | List collections, or create one |
+| PATCH, DELETE | `/api/collections/{id}` | Rename or delete a collection. Its documents stay |
+| PUT | `/api/collections/{id}/documents` | Set the documents in a collection |
+| GET | `/api/index` | The models and how much of the library is indexed |
 | POST | `/api/index/retry` | Index documents again that failed |
 | GET | `/api/config`, `/api/health` | Limits for the web app, and a health check |
 
@@ -119,11 +131,13 @@ Errors always look like `{"error": {"code", "message", "details"}}`.
 - PDF headings are inferred from font size and weight. Unusual layouts can be misread.
 - PDF tables need ruling lines to be recognised. Rows without lines between them can be merged.
 - Footnotes in Word files are reported but not extracted.
-- The available embedding models are made for English.
-- `/api/index/nearest` always returns the closest chunks, even when none is relevant.
+- The available models and the word endings in keyword search are made for English.
+- Search always returns the best passages it has, even when none answers the question. A low
+  relevance is a hint, not a calibrated probability.
+- Search uses your question as typed. Rewriting it needs a language model, so it comes in Phase 4.
 
 ## More
 
 - [Architecture and design decisions](docs/architecture.md)
-- [Embedding model comparison](docs/embedding-models.md)
+- [Search quality measurements](docs/search-quality.md)
 - [Roadmap](docs/roadmap.md)

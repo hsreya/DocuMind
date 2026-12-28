@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api } from '../api'
 import { formatLocation, plural } from '../format'
@@ -31,17 +31,22 @@ export function checkChunking(config: ChunkingConfig, largest: number): string |
 
 export function ChunksPanel({
   document,
+  marked,
   onShowPage,
   onApply,
 }: {
   document: DocumentInfo
+  /** The index of a chunk to open and highlight, such as a search result. */
+  marked: number | null
   onShowPage?: (page: number) => void
   onApply: (config: ChunkingConfig) => Promise<void>
 }) {
   const saved = document.chunking
   const [draft, setDraft] = useState(saved)
   const [shown, setShown] = useState(saved)
-  const [offset, setOffset] = useState(0)
+  const [offset, setOffset] = useState(
+    marked !== null && marked < document.chunk_count ? marked - (marked % LIMIT) : 0,
+  )
   const [applying, setApplying] = useState(false)
 
   const estimated = document.token_counter?.startsWith('estimate') ?? true
@@ -57,6 +62,12 @@ export function ChunksPanel({
       [document.id, shown, isPreview, offset],
     ),
   )
+
+  const markedItem = useRef<HTMLLIElement>(null)
+  const loaded = data !== null
+  useEffect(() => {
+    if (loaded) markedItem.current?.scrollIntoView({ block: 'center' })
+  }, [loaded])
 
   const show = (config: ChunkingConfig) => {
     setDraft(config)
@@ -160,8 +171,16 @@ export function ChunksPanel({
           <ol className="space-y-3 p-4">
             {data.items.map((chunk) => {
               const place = formatLocation(chunk)
+              const isMarked = !isPreview && chunk.index === marked
               return (
-                <li key={chunk.chunk_id} className="rounded-md border border-line">
+                <li
+                  key={chunk.chunk_id}
+                  ref={isMarked ? markedItem : undefined}
+                  aria-current={isMarked || undefined}
+                  className={`rounded-md border ${
+                    isMarked ? 'border-accent ring-1 ring-accent' : 'border-line'
+                  }`}
+                >
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-canvas px-3 py-2 text-xs text-muted">
                     <span className="font-semibold text-ink">#{chunk.index + 1}</span>
                     {place && <Location place={place} page={chunk.page_start} show={onShowPage} />}

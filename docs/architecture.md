@@ -14,9 +14,12 @@ flowchart LR
     C --> E[Embedding model]
     E --> DB[(SQLite: text and vectors)]
     DB --> I[FAISS index in memory]
-    I -.-> R[Hybrid retrieval and reranking, phase 3]:::planned
-    DB -.-> R
-    R -.-> G[Grounded answers and citation checks, phase 4]:::planned
+    DB --> K[BM25 index in SQLite]
+    I --> R[Rank fusion]
+    K --> R
+    R --> RR[Reranking model]
+    RR --> UI
+    RR -.-> G[Grounded answers and citation checks, phase 4]:::planned
     G -.-> UI
     classDef planned stroke-dasharray: 5 5
 ```
@@ -39,6 +42,23 @@ flowchart LR
    vectors of the document are added to the search index. This has its own status, so a document
    stays readable when the model is not available.
 
+## How a search runs
+
+1. **Filter.** Collection, file type, dates, section and pages become database conditions. Both
+   searches only look at chunks that match, so a filter never leaves fewer results than exist.
+2. **Two searches.** FAISS finds the 50 chunks closest in meaning. BM25 finds the 50 that share the
+   most telling words.
+3. **Fuse.** Reciprocal rank fusion adds `1 / (60 + place)` from both lists. It uses places, because
+   a cosine similarity and a BM25 score cannot be compared.
+4. **Rerank.** A cross-encoder reads the question together with each of the best 20 results and
+   orders them again. This can be turned off for each search.
+5. **Select.** When asked, results are chosen for a token limit: near-duplicates are dropped, one
+   document gets at most 60% while others still have something to add, and neighbouring chunks of a
+   section are joined.
+
+Every result carries its place in both searches and its relevance, and the response carries the
+time of each step.
+
 ## Code map
 
 | Path | Responsibility |
@@ -52,6 +72,7 @@ flowchart LR
 | `backend/app/chunking/` | Chunking methods and token counting |
 | `backend/app/embeddings/` | The known embedding models and the code that runs them |
 | `backend/app/indexing/` | Keeps chunks, vectors and the search index in step |
+| `backend/app/retrieval/` | Filters, both searches, fusion, reranking, context selection |
 | `backend/evaluation/` | Scripts that measure quality on known questions |
 | `backend/app/models.py`, `migrations/` | Database tables and their history |
 | `frontend/src/pages/`, `components/` | Library page, document page and their parts |
@@ -95,6 +116,14 @@ the text would be lost.
 
 **The model is not replaced when it cannot be loaded.** The document is marked as not indexed, with
 the reason and a way to try again.
+
+**BM25 comes from SQLite.** Its full-text index is updated by database triggers in the same
+transaction as the chunks, so it cannot disagree with them. A separate search server or an index in
+memory would have to be kept in step.
+
+**A failed model stops the search.** When the reranker cannot be loaded, the search returns an error
+that offers to turn reranking off. Silently skipping it would show worse results as if they were
+normal.
 
 **No agent framework.** The planned steps run in a fixed order. This will be reconsidered in Phase 5
 if a feature needs to decide its own next step.

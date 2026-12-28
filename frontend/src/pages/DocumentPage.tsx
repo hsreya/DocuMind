@@ -1,10 +1,10 @@
 import { ArrowLeft, Download, RefreshCw, Trash2 } from 'lucide-react'
 import { useCallback, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { api, ApiError } from '../api'
 import { ChunksPanel } from '../components/ChunksPanel'
-import { ConfirmDelete } from '../components/ConfirmDelete'
+import { DeleteDocument } from '../components/DeleteDocument'
 import { DetailsPanel } from '../components/DetailsPanel'
 import { TextPanel } from '../components/TextPanel'
 import { isWorking, Loading, Notice, StatusBadge } from '../components/ui'
@@ -16,15 +16,35 @@ type Tab = (typeof TABS)[number]
 
 export function DocumentPage() {
   const { id = '' } = useParams()
-  // A key per document, so no state from the previous one survives.
-  return <DocumentView key={id} id={id} />
+  const [params] = useSearchParams()
+  const number = (name: string) => {
+    const value = params.get(name)
+    return value !== null && /^\d{1,9}$/.test(value) ? Number(value) : null
+  }
+  // A key per link, so no state from the previous document or passage survives.
+  return (
+    <DocumentView
+      key={`${id}?${params}`}
+      id={id}
+      firstPage={number('page') || 1}
+      markedChunk={number('chunk')}
+    />
+  )
 }
 
-function DocumentView({ id }: { id: string }) {
+function DocumentView({
+  id,
+  firstPage,
+  markedChunk,
+}: {
+  id: string
+  firstPage: number
+  markedChunk: number | null
+}) {
   const navigate = useNavigate()
   const { data: document, error, reload } = useLoad(useCallback(() => api.document(id), [id]))
-  const [tab, setTab] = useState<Tab>('Text')
-  const [page, setPage] = useState(1)
+  const [tab, setTab] = useState<Tab>(markedChunk === null ? 'Text' : 'Chunks')
+  const [page, setPage] = useState(firstPage)
   const [deleting, setDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
@@ -161,6 +181,7 @@ function DocumentView({ id }: { id: string }) {
               <ChunksPanel
                 key={document.processed_at}
                 document={document}
+                marked={markedChunk}
                 onShowPage={showPage}
                 onApply={reprocess}
               />
@@ -170,7 +191,7 @@ function DocumentView({ id }: { id: string }) {
       </div>
 
       {deleting && (
-        <ConfirmDelete
+        <DeleteDocument
           document={document}
           onClose={() => setDeleting(false)}
           onDeleted={() => navigate('/')}

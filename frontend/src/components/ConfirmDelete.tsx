@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 
-import { api } from '../api'
 import { errorMessage } from '../hooks'
 import { Notice } from './ui'
 
 export function ConfirmDelete({
-  document,
+  title,
+  children,
+  remove,
   onClose,
   onDeleted,
 }: {
-  document: { id: string; filename: string }
+  title: string
+  children: ReactNode
+  remove: () => Promise<void>
   onClose: () => void
   onDeleted: () => void
 }) {
@@ -21,10 +25,10 @@ export function ConfirmDelete({
     dialog.current?.showModal()
   }, [])
 
-  async function remove() {
+  async function confirm() {
     setBusy(true)
     try {
-      await api.remove(document.id)
+      await remove()
       onDeleted()
     } catch (reason) {
       setError(errorMessage(reason))
@@ -40,11 +44,9 @@ export function ConfirmDelete({
       className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-line p-5 backdrop:bg-black/40"
     >
       <h2 id="delete-title" className="font-semibold">
-        Delete this document?
+        {title}
       </h2>
-      <p className="mt-2 text-sm break-words text-muted">
-        “{document.filename}” and its extracted text will be removed. This cannot be undone.
-      </p>
+      <p className="mt-2 text-sm break-words text-muted">{children}</p>
       {error && (
         <div className="mt-3">
           <Notice kind="error">{error}</Notice>
@@ -57,7 +59,7 @@ export function ConfirmDelete({
         <button
           className="btn border-red-700 bg-red-700 text-white hover:bg-red-800"
           disabled={busy}
-          onClick={remove}
+          onClick={confirm}
         >
           Delete
         </button>

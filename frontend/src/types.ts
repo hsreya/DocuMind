@@ -89,6 +89,7 @@ export interface AppConfig {
 
 export interface IndexInfo {
   embedding_model: string
+  reranker_model: string
   model_key: string
   dimensions: number
   max_chunk_tokens: number
@@ -96,8 +97,76 @@ export interface IndexInfo {
   documents: Record<IndexStatus, number>
 }
 
-export interface NearestChunk extends Chunk {
+export type SearchMode = 'hybrid' | 'semantic' | 'keyword'
+
+export interface SearchFilters {
+  document_ids?: string[]
+  collection_ids?: string[]
+  file_types?: FileType[]
+  added_from?: string
+  added_before?: string
+  section?: string
+  page_from?: number
+  page_to?: number
+}
+
+export interface SearchRequest {
+  query: string
+  mode: SearchMode
+  rerank: boolean
+  filters: SearchFilters
+  context_tokens: number
+}
+
+/** A place in one of the ranked lists, counted from 1. */
+export interface Ranked {
+  rank: number
+  score: number
+}
+
+export interface SearchHit extends Chunk {
   document_id: string
   document_name: string
-  similarity: number
+  semantic: Ranked | null
+  keyword: Ranked | null
+  fused_score: number | null
+  relevance: number | null
+}
+
+export interface Passage {
+  number: number
+  document_id: string
+  document_name: string
+  chunk_ids: string[]
+  text: string
+  section_path: string[]
+  page_start: number | null
+  page_end: number | null
+  line_start: number | null
+  line_end: number | null
+}
+
+export interface SearchResponse {
+  items: SearchHit[]
+  diagnostics: {
+    mode: SearchMode
+    reranked: boolean
+    keywords: string[]
+    semantic_candidates: number
+    keyword_candidates: number
+    timings_ms: Record<string, number>
+  }
+  context: {
+    passages: Passage[]
+    token_count: number
+    duplicates: number
+    over_budget: number
+  } | null
+}
+
+export interface Collection {
+  id: string
+  name: string
+  document_ids: string[]
+  created_at: string
 }

@@ -158,8 +158,12 @@ def test_filters_apply_in_every_mode(client, library, search, mode):
             .where(Document.id == library["memo.txt"])
             .values(created_at=text("'2020-05-10 23:59:00'"))
         )
-    assert {h["document_name"] for h in found(added_to="2020-05-10")} == {"memo.txt"}
-    assert "memo.txt" not in {h["document_name"] for h in found(added_from="2020-05-11")}
+    # 23:59 UTC on 10 May is already 11 May in India.
+    midnight = "2020-05-11T00:00:00+05:30"
+    assert found(added_before=midnight) == []
+    assert "memo.txt" in {h["document_name"] for h in found(added_from=midnight)}
+    later = "2020-05-12T00:00:00+05:30"
+    assert {h["document_name"] for h in found(added_before=later)} == {"memo.txt"}
 
 
 def test_bad_requests(client):

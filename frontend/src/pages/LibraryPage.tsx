@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import { api } from '../api'
-import { ConfirmDelete } from '../components/ConfirmDelete'
+import { DeleteDocument } from '../components/DeleteDocument'
 import { isWorking, Loading, Notice, Pager, StatusBadge } from '../components/ui'
 import { UploadPanel } from '../components/UploadPanel'
 import { formatBytes, formatDate, plural } from '../format'
@@ -16,6 +16,7 @@ export function LibraryPage() {
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
+  const [collection, setCollection] = useState('')
   const [offset, setOffset] = useState(0)
   const [deleting, setDeleting] = useState<DocumentInfo | null>(null)
 
@@ -28,17 +29,18 @@ export function LibraryPage() {
   }, [search])
 
   const config = useLoad(api.config)
+  const collections = useLoad(api.collections)
   const documents = useLoad(
     useCallback(
-      () => api.documents({ q: query, status, limit: LIMIT, offset }),
-      [query, status, offset],
+      () => api.documents({ q: query, status, collection, limit: LIMIT, offset }),
+      [query, status, collection, offset],
     ),
   )
   const items = documents.data?.items ?? []
   usePolling(documents.reload, items.some(isWorking))
 
   const error = documents.error ?? config.error
-  const filtered = query !== '' || status !== ''
+  const filtered = query !== '' || status !== '' || collection !== ''
 
   return (
     <div className="space-y-6">
@@ -79,6 +81,24 @@ export function LibraryPage() {
                 onChange={(event) => setSearch(event.target.value)}
               />
             </label>
+            {collections.data && collections.data.length > 0 && (
+              <select
+                className="field max-w-56"
+                aria-label="Collection"
+                value={collection}
+                onChange={(event) => {
+                  setCollection(event.target.value)
+                  setOffset(0)
+                }}
+              >
+                <option value="">All collections</option>
+                {collections.data.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               className="field"
               aria-label="Status"
@@ -117,7 +137,7 @@ export function LibraryPage() {
       {!documents.data && !documents.error && <Loading />}
 
       {deleting && (
-        <ConfirmDelete
+        <DeleteDocument
           document={deleting}
           onClose={() => setDeleting(null)}
           onDeleted={() => {

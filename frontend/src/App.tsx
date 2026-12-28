@@ -1,21 +1,25 @@
 import { Link, NavLink, Route, Routes } from 'react-router'
 
+import { CollectionsPage } from './pages/CollectionsPage'
 import { DocumentPage } from './pages/DocumentPage'
 import { IndexPage } from './pages/IndexPage'
 import { LibraryPage } from './pages/LibraryPage'
+import { SearchPage } from './pages/SearchPage'
 
 export function App() {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-line bg-white">
         <div className="mx-auto flex h-14 max-w-[1500px] items-center px-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
+          <Link to="/" className="flex shrink-0 items-center gap-2.5 font-semibold tracking-tight">
             <img src="/favicon.svg" alt="" className="size-7" />
             DocuMind
           </Link>
-          <nav className="ml-8 flex h-full gap-1 text-sm" aria-label="Main">
+          <nav className="ml-3 flex h-full gap-1 overflow-x-auto text-sm sm:ml-8" aria-label="Main">
             {[
               ['/', 'Library'],
+              ['/collections', 'Collections'],
+              ['/search', 'Search'],
               ['/index', 'Index'],
             ].map(([to, label]) => (
               <NavLink
@@ -23,7 +27,7 @@ export function App() {
                 to={to!}
                 end
                 className={({ isActive }) =>
-                  `flex items-center border-b-2 px-3 font-medium ${
+                  `flex items-center border-b-2 px-2 font-medium sm:px-3 ${
                     isActive
                       ? 'border-accent text-accent'
                       : 'border-transparent text-muted hover:text-ink'
@@ -39,6 +43,8 @@ export function App() {
       <main className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 sm:px-6">
         <Routes>
           <Route path="/" element={<LibraryPage />} />
+          <Route path="/collections" element={<CollectionsPage />} />
+          <Route path="/search" element={<SearchPage />} />
           <Route path="/index" element={<IndexPage />} />
           <Route path="/documents/:id" element={<DocumentPage />} />
           <Route

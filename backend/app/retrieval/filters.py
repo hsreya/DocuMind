@@ -1,7 +1,5 @@
 """Turns search filters into database conditions."""
 
-from datetime import UTC, datetime, time, timedelta
-
 from sqlalchemy import ColumnElement, func, select
 
 from app.models import CollectionDocument, Document, DocumentChunk, DocumentStatus
@@ -21,10 +19,9 @@ def conditions(filters: SearchFilters) -> list[ColumnElement[bool]]:
     if filters.file_types is not None:
         result.append(Document.file_type.in_([file_type.value for file_type in filters.file_types]))
     if filters.added_from:
-        result.append(Document.created_at >= datetime.combine(filters.added_from, time.min, UTC))
-    if filters.added_to:
-        end = datetime.combine(filters.added_to, time.min, UTC) + timedelta(days=1)
-        result.append(Document.created_at < end)
+        result.append(Document.created_at >= filters.added_from)
+    if filters.added_before:
+        result.append(Document.created_at < filters.added_before)
     if filters.section and filters.section.strip():
         heading = func.json_each(DocumentChunk.section_path).table_valued("value")
         result.append(
