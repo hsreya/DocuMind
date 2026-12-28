@@ -220,6 +220,13 @@ def test_models_and_migrations_agree(client):
 
     from app.models import Base
 
+    def in_models(name, type_, parents):
+        return type_ != "table" or not name.startswith("chunk_search")
+
     engine = client.app.state.service.sessions.kw["bind"]
     with engine.connect() as connection:
-        assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
+        options = {
+            "include_name": lambda name, type_, _: not (name or "").startswith("chunk_search")
+        }
+        context = MigrationContext.configure(connection, opts=options)
+        assert compare_metadata(context, Base.metadata) == []

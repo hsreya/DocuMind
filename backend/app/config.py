@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.chunking.models import ChunkingConfig, ChunkingStrategy
 from app.embeddings.models import EMBEDDING_MODELS
+from app.retrieval.reranker import RERANKERS
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
@@ -37,6 +38,10 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_batch_size: int = Field(default=32, ge=1, le=512)
 
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
+    # How many results of the first search the slower reranker reads.
+    rerank_candidates: int = Field(default=20, ge=1, le=100)
+
     chunk_strategy: ChunkingStrategy = ChunkingStrategy.STRUCTURE
     chunk_size: int = 350
     chunk_overlap: int = 50
@@ -45,6 +50,8 @@ class Settings(BaseSettings):
     def _check_models(self) -> "Settings":
         if self.embedding_model not in EMBEDDING_MODELS:
             raise ValueError(f"embedding_model must be one of {', '.join(EMBEDDING_MODELS)}")
+        if self.reranker_model not in RERANKERS:
+            raise ValueError(f"reranker_model must be one of {', '.join(RERANKERS)}")
         limit = EMBEDDING_MODELS[self.embedding_model].max_chunk_tokens
         if self.default_chunking().chunk_size > limit:
             raise ValueError(f"chunk_size must be at most {limit} for {self.embedding_model}")

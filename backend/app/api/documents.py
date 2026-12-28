@@ -11,7 +11,7 @@ from app.chunking.models import Chunk, ChunkingConfig
 from app.errors import Conflict, NotFound
 from app.indexing.service import chunk_id
 from app.ingestion.models import FileType
-from app.models import Document, DocumentBlock, DocumentChunk, DocumentStatus
+from app.models import CollectionDocument, Document, DocumentBlock, DocumentChunk, DocumentStatus
 from app.schemas import (
     BlockList,
     BlockOut,
@@ -62,6 +62,7 @@ def list_documents(
     session: Db,
     status: DocumentStatus | None = None,
     file_type: FileType | None = None,
+    collection_id: str | None = None,
     q: Annotated[str | None, Query(max_length=200, description="Part of name or title")] = None,
     limit: Limit = 100,
     offset: Offset = 0,
@@ -71,6 +72,11 @@ def list_documents(
         query = query.where(Document.status == status)
     if file_type:
         query = query.where(Document.file_type == file_type)
+    if collection_id:
+        members = select(CollectionDocument.document_id).where(
+            CollectionDocument.collection_id == collection_id
+        )
+        query = query.where(Document.id.in_(members))
     if q and q.strip():
         query = query.where(
             or_(

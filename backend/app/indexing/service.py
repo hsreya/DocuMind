@@ -3,7 +3,6 @@
 import hashlib
 import logging
 import time
-from dataclasses import dataclass
 
 import numpy as np
 from sqlalchemy import delete, func, insert, or_, select, update
@@ -27,13 +26,6 @@ from app.models import (
 logger = logging.getLogger(__name__)
 
 _BATCH = 64
-
-
-@dataclass
-class Hit:
-    chunk: DocumentChunk
-    document_name: str
-    score: float
 
 
 class _Outdated(Exception):
@@ -303,25 +295,6 @@ class IndexingService:
             )
 
     # --- reading ---
-
-    def nearest(self, text: str, limit: int, document_ids: list[str] | None = None) -> list[Hit]:
-        """The chunks closest in meaning to a text."""
-        found = self.vectors.search(self.embedder.embed_query(text), limit, document_ids)
-        scores = dict(found)
-        with self.sessions(expire_on_commit=False) as session:
-            # The join drops anything deleted since the index was searched.
-            rows = session.execute(
-                select(ChunkEmbedding.id, DocumentChunk, Document.filename)
-                .join(
-                    DocumentChunk,
-                    (DocumentChunk.id == ChunkEmbedding.chunk_id)
-                    & (DocumentChunk.document_id == ChunkEmbedding.document_id),
-                )
-                .join(Document, Document.id == DocumentChunk.document_id)
-                .where(ChunkEmbedding.id.in_(scores))
-            ).all()
-        hits = [Hit(chunk, filename, scores[key]) for key, chunk, filename in rows]
-        return sorted(hits, key=lambda hit: hit.score, reverse=True)
 
     def counts(self) -> dict[str, int]:
         """How many processed documents are in each index state."""

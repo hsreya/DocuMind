@@ -1,4 +1,4 @@
-"""Checks against the real embedding model. Downloads about 130 MB on first use.
+"""Checks against the real models. Downloads about 220 MB on first use.
 
 Run with the environment variable DOCUMIND_TEST_MODEL=1.
 """
@@ -56,5 +56,7 @@ def test_meaning_is_found_without_shared_words(settings, embedder, tmp_path):
                 document = service.accept(handle, path.name, "text/plain")
             service.process(document.id)
             service.indexing.index(document.id)
-        response = client.post("/api/index/nearest", json={"text": "When do suppliers get money?"})
-        assert response.json()["items"][0]["document_name"] == "money.txt"
+        response = client.post("/api/search", json={"query": "When do suppliers get money?"})
+        best = response.json()["items"][0]
+        assert best["document_name"] == "money.txt"
+        assert 0 <= best["relevance"] <= 1

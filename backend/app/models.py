@@ -123,9 +123,11 @@ class DocumentChunk(Base):
     __table_args__ = (
         UniqueConstraint("document_id", "index"),
         Index("ix_document_chunks_pages", "document_id", "page_start"),
+        {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    key: Mapped[int] = mapped_column(primary_key=True)  # the row number in the keyword index
+    id: Mapped[str] = mapped_column(String(32), unique=True)
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     index: Mapped[int]
     text: Mapped[str] = mapped_column(Text)
@@ -162,3 +164,25 @@ class ChunkEmbedding(Base):
     model_key: Mapped[str] = mapped_column(String(64))
     vector: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Collection(Base):
+    """A named group of documents. A document can be in several."""
+
+    __tablename__ = "collections"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: uuid.uuid4().hex)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class CollectionDocument(Base):
+    __tablename__ = "collection_documents"
+    __table_args__ = (Index("ix_collection_documents_document", "document_id"),)
+
+    collection_id: Mapped[str] = mapped_column(
+        ForeignKey("collections.id", ondelete="CASCADE"), primary_key=True
+    )
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )

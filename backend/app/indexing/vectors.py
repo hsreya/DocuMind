@@ -47,17 +47,20 @@ class VectorIndex:
             self._index.remove_ids(keys)
 
     def search(
-        self, vector: np.ndarray, limit: int, document_ids: list[str] | None = None
+        self, vector: np.ndarray, limit: int, allowed: np.ndarray | None = None
     ) -> list[tuple[int, float]]:
-        """The ids of the closest vectors with their similarity, best first."""
+        """The ids of the closest vectors with their similarity, best first.
+
+        `allowed` limits the search to these ids. The filter applies during the search, so a
+        narrow filter still returns as many results as exist.
+        """
         query = np.ascontiguousarray(vector, dtype=np.float32).reshape(1, self.dimensions)
         with self._lock:
             parameters = None
-            if document_ids is not None:
-                allowed = [self._documents[d] for d in document_ids if d in self._documents]
-                if not allowed:
+            if allowed is not None:
+                if not len(allowed):
                     return []
-                selector = faiss.IDSelectorBatch(np.concatenate(allowed))
+                selector = faiss.IDSelectorBatch(np.asarray(allowed, dtype=np.int64))
                 parameters = faiss.SearchParameters(sel=selector)
             scores, ids = self._index.search(query, limit, params=parameters)
         return [

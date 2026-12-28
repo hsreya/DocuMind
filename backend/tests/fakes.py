@@ -8,6 +8,7 @@ import numpy as np
 from app.chunking.tokens import EstimateTokenizer
 from app.embeddings.models import EmbeddingModel
 from app.errors import ModelUnavailable
+from app.retrieval.reranker import RerankerModel
 
 
 class FakeEmbedder:
@@ -37,3 +38,18 @@ class FakeEmbedder:
 
     def embed_query(self, text: str) -> np.ndarray:
         return self.embed_passages([text])[0]
+
+
+class FakeReranker:
+    """Prefers passages that contain the word "best"."""
+
+    def __init__(self):
+        self.model = RerankerModel("fake-reranker", "1" * 40)
+        self.available = True
+        self.seen: list[str] = []
+
+    def score(self, query: str, passages: list[str]) -> list[float]:
+        if not self.available:
+            raise ModelUnavailable("reranker_unavailable", "The reranker is not there.")
+        self.seen = passages
+        return [0.9 if "best" in passage.lower() else 0.1 for passage in passages]

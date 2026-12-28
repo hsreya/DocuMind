@@ -12,12 +12,18 @@ def render_item(type_, obj, autogen_context):
     return False
 
 
+def include_name(name, type_, parent_names):
+    # The keyword index and its internal tables are written by hand in the migrations.
+    return type_ != "table" or not name.startswith("chunk_search")
+
+
 def run(connection) -> None:
     context.configure(
         connection=connection,
         target_metadata=Base.metadata,
         render_as_batch=True,
         render_item=render_item,
+        include_name=include_name,
     )
     with context.begin_transaction():
         context.run_migrations()

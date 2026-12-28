@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from starlette.exceptions import HTTPException
 
 from app import __version__
-from app.api import documents, index
+from app.api import collections, documents, index, search
 from app.chunking.models import ChunkingStrategy
 from app.config import Settings, get_settings
 from app.db import make_engine, migrate
@@ -25,6 +25,8 @@ from app.indexing.service import IndexingService
 from app.ingestion.service import IngestionService, IngestionWorker
 from app.ingestion.validation import EXTENSIONS
 from app.middleware import BodyLimitMiddleware, OriginMiddleware
+from app.retrieval.reranker import RERANKERS, CrossEncoderReranker, Reranker
+from app.retrieval.service import SearchService
 from app.schemas import ConfigOut, HealthOut
 from app.storage import FileStorage
 
@@ -37,11 +39,17 @@ def _error(status: int, code: str, message: str, details: dict | None = None) ->
     )
 
 
-def create_app(settings: Settings | None = None, embedder: Embedder | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    embedder: Embedder | None = None,
+    reranker: Reranker | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
     embedder = embedder or SentenceTransformerEmbedder(
         EMBEDDING_MODELS[settings.embedding_model], settings.embedding_batch_size
     )
+
+    reranker = reranker or CrossEncoderReranker(RERANKERS[settings.reranker_model])
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -54,6 +62,12 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
             sessions,
             FileStorage(settings.data_dir),
             IndexingService(sessions, embedder),
+        )
+        app.state.search = SearchService(
+            sessions,
+            service.indexing,
+            reranker,
+            rerank_candidates=settings.rerank_candidates,
         )
         worker = IngestionWorker(service)
         app.state.service = service
@@ -74,7 +88,7 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
@@ -113,6 +127,8 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
 
     app.include_router(documents.router)
     app.include_router(index.router)
+    app.include_router(search.router)
+    app.include_router(collections.router)
 
     @app.get("/api/health", tags=["system"])
     def health() -> HealthOut:

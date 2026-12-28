@@ -1,7 +1,10 @@
+import io
 import time
 
 import numpy as np
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import func, select, text
@@ -20,8 +23,9 @@ PETS = b"Cats purr when they are content.\n\n" + b"Dogs bark at strangers. " * 6
 TAXES = b"Tax returns are due in April every year."
 
 
-def nearest(client, text, **options):
-    response = client.post("/api/index/nearest", json={"text": text, **options})
+def nearest(client, text, **filters):
+    body = {"query": text, "mode": "semantic", "rerank": False, "filters": filters}
+    response = client.post("/api/search", json=body)
     assert response.status_code == 200, response.text
     return response.json()["items"]
 
@@ -57,8 +61,8 @@ def test_vector_index_orders_filters_replaces_and_removes():
     found = index.search(unit(1, 0), 10)
     assert [key for key, _ in found] == [1, 2, 3]
     assert found[1][1] == pytest.approx(2**-0.5)
-    assert [key for key, _ in index.search(unit(1, 0), 10, ["b"])] == [3]
-    assert index.search(unit(1, 0), 10, ["unknown"]) == []
+    assert [key for key, _ in index.search(unit(1, 0), 10, np.array([3, 99]))] == [3]
+    assert index.search(unit(1, 0), 10, np.array([])) == []
 
     index.replace("a", [4], np.stack([unit(1, 0)]))
     assert [key for key, _ in index.search(unit(1, 0), 10)] == [4, 3]
@@ -104,7 +108,7 @@ def test_documents_are_indexed_and_found(client, upload, wait):
 
     best = nearest(client, "When are tax returns due?")[0]
     assert (best["document_name"], best["line_start"]) == ("taxes.txt", 1)
-    assert 0 < best["similarity"] <= 1
+    assert 0 < best["semantic"]["score"] <= 1
     only = nearest(client, "tax returns", document_ids=[pets["id"]])
     assert {hit["document_id"] for hit in only} == {pets["id"]}
 
@@ -173,7 +177,7 @@ def test_without_the_model_text_stays_readable_and_retry_works(client, upload, w
     assert document["index_error"] == "The embedding model is not there."
     assert document["token_counter"] == "estimate-v1"
     assert client.get(f"/api/documents/{document['id']}/chunks").json()["total"] > 0
-    failed = client.post("/api/index/nearest", json={"text": "cats"})
+    failed = client.post("/api/search", json={"query": "cats", "mode": "semantic"})
     assert (failed.status_code, code(failed)) == (503, "model_unavailable")
 
     embedder.available = True
@@ -202,10 +206,6 @@ def test_chunks_longer_than_the_model_reads_are_refused(client, upload, wait):
     refused = client.post(f"{base}/reprocess", json={"chunking": config})
     assert code(refused) == "chunk_too_large"
     assert client.get("/api/config").json()["max_chunk_tokens"] == 510
-
-
-def test_blank_text_is_refused(client):
-    assert code(client.post("/api/index/nearest", json={"text": "  "})) == "invalid_request"
 
 
 def test_phase_one_library_is_kept_and_indexed(settings, embedder):
@@ -241,3 +241,33 @@ def test_policy_answers_come_from_the_right_page(client, upload, wait, tmp_path)
     content = samples.policy_pdf(tmp_path / "p.pdf").read_bytes()
     wait(upload("p.pdf", content).json()["id"])
     assert nearest(client, "how long are audit logs kept")[0]["page_start"] == 4
+
+
+def test_phase_two_chunks_become_searchable_by_keyword(settings, embedder, reranker):
+    """The upgrade rebuilds the chunk table, so every row has to arrive in the new one."""
+    with TestClient(create_app(settings, embedder, reranker)) as client:
+        service = client.app.state.service
+        document = service.accept(io.BytesIO(PETS), "pets.txt", "text/plain")
+        service.process(document.id)
+        service.indexing.index(document.id)
+        url = f"/api/documents/{document.id}/chunks"
+        before = client.get(url).json()
+    engine = make_engine(settings.database_url)
+    migrate_down(engine, "0002")
+    engine.dispose()
+    with TestClient(create_app(settings, embedder, reranker)) as client:
+        assert client.get(url).json() == before
+        body = {"query": "purr", "mode": "keyword", "rerank": False}
+        found = client.post("/api/search", json=body).json()["items"]
+        assert found[0]["chunk_id"] == before["items"][0]["chunk_id"]
+
+
+def migrate_down(engine, revision):
+    config = Config()
+    config.set_main_option("script_location", "app/migrations")
+    with engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.commit()
+        with connection.begin():
+            config.attributes["connection"] = connection
+            command.downgrade(config, revision)
