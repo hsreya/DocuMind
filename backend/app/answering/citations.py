@@ -72,45 +72,53 @@ def _read(text: str) -> list[Marker] | None:
 
 
 def find_quote(quote: str, text: str) -> tuple[int, int] | None:
-    """Where the quote stands in the text. Only spacing, case and typography may differ."""
-    wanted, _ = _simplify(quote.strip().strip(".…,;:").strip())
-    words = re.findall(r"\w+", wanted)
-    if len(words) < 2 and not (len(wanted) >= 4 and re.search(r"\d", wanted)):
+    """Where the quote stands in the text. The words must be the same, in the same order.
+
+    Spacing, case and punctuation may differ, because models tidy them up, and because PDF text
+    has stray hyphens such as "Trace- Monkey". Signs that change a number still count.
+    """
+    words = re.findall(r"\w+", quote)
+    if len(words) < 2 and not (len("".join(words)) >= 4 and re.search(r"\d", quote)):
         return None  # A single word proves nothing, unless it is a code or a number.
-    simple, places = _simplify(text)
-    # Whole words only, so that "5 days" is not found in "15 days".
-    found = re.search(rf"(?<!\w){re.escape(wanted)}(?!\w)", simple)
-    if not found:
-        return None
-    return places[found.start()], places[found.end() - 1] + 1
+    wanted, _ = _essence(quote)
+    essence, places = _essence(text)
+    start = essence.find(wanted)
+    while start >= 0:
+        first, last = places[start], places[start + len(wanted) - 1]
+        # Whole words only, so that "5 days" is not found in "15 days" or "2.5 days".
+        if not _joined(text, first - 1, first) and not _joined(text, last, last + 1):
+            return first, last + 1
+        start = essence.find(wanted, start + 1)
+    return None
 
 
-_SAME = str.maketrans(
-    {**dict.fromkeys("‘’‚‛′`´", "'"), **dict.fromkeys("“”„‟″", '"'), **dict.fromkeys("‐‑‒–—−", "-")}
+def _joined(text: str, left: int, right: int) -> bool:
+    """Whether two neighbouring places belong to one word or one number."""
+    if left < 0 or right >= len(text):
+        return False
+    if text[left].isalnum() and text[right].isalnum():
+        return True
+    return bool(
+        re.match(r"\d[.,]\d", text[left - 1 : left + 2] if left else "")
+        or re.match(r"\d[.,]\d", text[left : left + 3])
+    )
+
+
+_DASHES = "‐‑‒–—−-"
+# The point in "2.5", the dash in "1-2" and the minus in "-5"
+_IN_NUMBER = re.compile(
+    rf"(?<=\d)[.,:/](?=\d)|(?<=\d)[{_DASHES}](?=\s?\d)|(?<![\w{_DASHES}])[{_DASHES}](?=\d)"
 )
 
 
-def _simplify(text: str) -> tuple[str, list[int]]:
-    """Lower case, plain quotes and dashes, no spaces beside dashes, single spaces elsewhere.
-
-    Also returns the original place of every character that is left.
-    """
+def _essence(text: str) -> tuple[str, list[int]]:
+    """The letters, digits and signs that carry meaning, with the original place of each."""
+    kept = {found.start() for found in _IN_NUMBER.finditer(text)}
     chars: list[str] = []
     places: list[int] = []
-    for place, original in enumerate(text):
-        char = original.translate(_SAME)
-        if char.isspace():
-            if chars and chars[-1] not in " -":
-                chars.append(" ")
+    for place, char in enumerate(text):
+        if char.isalnum() or char in "%$€£₹<>=+" or place in kept:
+            for lower in ("-" if char in _DASHES else char).lower():
+                chars.append(lower)
                 places.append(place)
-            continue
-        if char == "-" and chars and chars[-1] == " ":
-            chars.pop()
-            places.pop()
-        for lower in char.lower():
-            chars.append(lower)
-            places.append(place)
-    if chars and chars[-1] == " ":
-        chars.pop()
-        places.pop()
     return "".join(chars), places

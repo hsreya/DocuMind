@@ -39,6 +39,7 @@ def ask(service: AnswerService, question: str, rewrite: bool) -> dict:
     return {
         "text": "".join(event.get("text", "") for event in events).strip(),
         "sources": sources,
+        "not_found": [c["quote"] for c in citations if not c["verified"]],
         "found": {chunk.id for passage in prepared.passages for chunk in passage.chunks},
         **last,
     }
@@ -111,6 +112,8 @@ def report(show: bool, question: str, result: dict) -> None:
     if show:
         text = re.sub(r"\s+", " ", result["text"])
         print(f"- {question}\n    {result['status']}: {text}", flush=True)
+        for quote in result["not_found"]:
+            print(f"    quote not found: {quote}")
 
 
 if __name__ == "__main__":

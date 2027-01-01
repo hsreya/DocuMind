@@ -136,7 +136,7 @@ class AnswerService:
                     if not 1 <= part.number <= len(prepared.passages):
                         checks.unknown_passages += 1
                         continue
-                    citation = self._check(session, part, prepared.passages[part.number - 1])
+                    citation = self._check(session, part, prepared.passages)
                     checks.citations += 1
                     checks.verified += citation.verified
                     written.append(citation)
@@ -172,12 +172,17 @@ class AnswerService:
         }
 
     @staticmethod
-    def _check(session: Session, marker: Marker, passage: Passage) -> Citation:
-        found = find_quote(marker.quote, passage.text) if marker.quote else None
-        if not found:
+    def _check(session: Session, marker: Marker, passages: list[Passage]) -> Citation:
+        # Models sometimes mix up the numbers. The quote decides, so look at the others too.
+        numbers = [marker.number, *(n for n in range(1, len(passages) + 1) if n != marker.number)]
+        for number in numbers if marker.quote else []:
+            passage = passages[number - 1]
+            if found := find_quote(marker.quote, passage.text):
+                break
+        else:
             return Citation(marker.number, False, marker.quote)
         quote = passage.text[found[0] : found[1]]
-        citation = Citation(marker.number, True, quote)
+        citation = Citation(number, True, quote)
         # A passage can cover several chunks and pages. Point to the exact one.
         for chunk in passage.chunks:
             if find_quote(quote, chunk.text):

@@ -165,10 +165,12 @@ Errors always look like `{"error": {"code", "message", "details"}}`.
 - A verified quote proves that the words stand in the document. It does not prove that the sentence
   in front of it draws the right conclusion, so check what matters.
 - Every question stands alone. Follow-up questions come in Phase 6.
-- The quality of the answers has not been measured yet. The script for it is ready.
+- In the first [test of the answers](docs/answer-quality.md), one of 30 was wrong although its quote
+  was verified.
 
 ## More
 
 - [Architecture and design decisions](docs/architecture.md)
 - [Search quality measurements](docs/search-quality.md)
+- [Answer quality measurements](docs/answer-quality.md)
 - [Roadmap](docs/roadmap.md)

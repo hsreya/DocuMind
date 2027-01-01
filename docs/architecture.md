@@ -67,8 +67,9 @@ time of each step.
    enough evidence" without asking the model.
 3. **Write.** The model is told to use only the passages and to end every sentence with a passage
    number and an exact quote. If the passages hold no answer, it replies with one fixed word.
-4. **Check.** The app reads each citation as it arrives and looks for its quote in the passage. Only
-   spacing, case and the style of quotes and dashes may differ. A found quote gets its exact page. A
+4. **Check.** The app reads each citation as it arrives and looks for its quote in the passage, and then
+   in the other passages. The words must be the same and in the same order. Only spacing, case and
+   punctuation may differ, but not the signs inside numbers. A found quote gets its exact page. A
    passage number that does not exist is removed and counted.
 5. **Report.** Sentences without a verified source are listed. If not one quote was found, the
    answer is marked as unreliable.

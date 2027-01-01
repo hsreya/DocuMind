@@ -7,7 +7,7 @@ Each phase ends with tests and a review before the next one starts.
 | 1. Ingestion | Upload, extraction, validation, chunking, library and document pages | Done |
 | 2. Embeddings and index | Sentence Transformers, a persistent vector index, incremental updates, model versions, semantic chunking | Done |
 | 3. Retrieval | Semantic search, BM25, rank fusion, reranking, filters, collections, context selection, diagnostics | Done |
-| 4. Grounded answers | Searching with other wordings, streaming answers from Gemini or Groq, validated citations, a clear "not enough evidence" answer | Built, answers still to be measured with a real key |
+| 4. Grounded answers | Searching with other wordings, streaming answers from Gemini or Groq, validated citations, a clear "not enough evidence" answer | Done |
 | 5. Multi-document | Comparison, contradictions, structured extraction, summaries, research reports | Planned |
 | 6. Conversations | Sessions, history, follow-up questions | Planned |
 | 7. Document understanding | Classification, entities, knowledge graph, version comparison | Planned |

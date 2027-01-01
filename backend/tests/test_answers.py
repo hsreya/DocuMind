@@ -61,7 +61,7 @@ def test_a_quote_must_stand_in_the_passage():
         return place and text[place[0] : place[1]]
 
     assert found("backups are KEPT for 15 days") == "Backups are kept\nfor 15 days"
-    assert found("15 days - 'always'") == "15 days – ‘always’"
+    assert found("15 days - 'always'") == "15 days – ‘always"
     assert found("…are kept for 15 days...") == "are kept\nfor 15 days"
     assert found("5 days") is None  # part of a number
     assert found("Backups are kept for 16 days") is None
@@ -69,6 +69,29 @@ def test_a_quote_must_stand_in_the_passage():
     assert found("kept") is None  # proves nothing
     assert found("4,000") == "4,000"
     assert found("") is None
+
+
+def test_quotes_survive_tidying_but_not_changes():
+    def same(quote, text):
+        return find_quote(quote, text) is not None
+
+    assert same("the VM TraceMonkey", "We call the VM Trace- Monkey.")
+    assert same("where 'control' means (50%) ownership", 'where "control" means 50% ownership')
+    assert same("No. 737-31-1860, June 12", "Bulletin No. 737–31– 1860, June 12, 2020")
+    for quote, text in [
+        ("costs 15 euros", "costs 1.5 euros"),
+        ("costs 5 euros", "costs 2.5 euros"),
+        ("costs 2 euros", "costs 2.5 euros"),
+        ("price is 2", "price is 2.5"),
+        ("is 5 degrees", "is -5 degrees"),
+        ("takes 12 days", "takes 1-2 days"),
+        ("grew by 5", "grew by 50"),
+        ("grew by 5%", "grew by 5"),
+        ("is allowed here", "is not allowed here"),
+        ("cat sat", "concat sat"),
+        ("the fuzz tester revealed", "the fuzz tester indeed revealed"),
+    ]:
+        assert not same(quote, text), (quote, text)
 
 
 def test_sentences_without_a_source_are_found():
@@ -128,6 +151,17 @@ def test_an_answer_with_a_checked_source(ask, llm, document):
         "uncited_sentences": [],
     }
     assert "writing" in events[-1]["timings_ms"]
+
+
+def test_a_mixed_up_number_is_corrected(ask, llm, document):
+    llm.replies = ["NOT_IN_DOCUMENTS"]
+    passages = ask("How long are audit logs kept?")[0]["passages"]
+    right = next(p["number"] for p in passages if "400 days" in p["text"])
+    wrong = next(p["number"] for p in passages if p["number"] != right)
+    llm.replies = [f'For 400 days. [{wrong} "logs are kept for 400 days"]']
+    (citation,) = kinds(ask("How long are audit logs kept?"), "citation")
+    assert citation["verified"]
+    assert citation["passage"] == right
 
 
 def test_invented_sources_are_exposed(ask, llm, document):
