@@ -1,4 +1,6 @@
 import type {
+  AnswerEvent,
+  AnswerRequest,
   AppConfig,
   Block,
   ChunkingConfig,
@@ -33,7 +35,7 @@ function toError(body: string): ApiError {
   return OFFLINE
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function call(path: string, init?: RequestInit): Promise<Response> {
   let response: Response
   try {
     response = await fetch(`/api${path}`, init)
@@ -42,6 +44,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw OFFLINE
   }
   if (!response.ok) throw toError(await response.text())
+  return response
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await call(path, init)
   return (response.status === 204 ? undefined : await response.json()) as T
 }
 
@@ -100,6 +107,26 @@ export const api = {
   removeCollection: (id: string) => request<void>(`/collections/${id}`, { method: 'DELETE' }),
 
   fileUrl: (id: string) => `/api/documents/${id}/file`,
+}
+
+/** Asks a question. The answer arrives as one JSON object per line while it is written. */
+export async function* ask(body: AnswerRequest, signal: AbortSignal): AsyncGenerator<AnswerEvent> {
+  const response = await call('/answers', { ...post(body), signal })
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  for (;;) {
+    let chunk: ReadableStreamReadResult<string>
+    try {
+      chunk = await reader.read()
+    } catch (error) {
+      if (signal.aborted) throw error
+      throw OFFLINE
+    }
+    if (chunk.done) return
+    const lines = (rest + chunk.value).split('\n')
+    rest = lines.pop()!
+    for (const line of lines) if (line) yield JSON.parse(line) as AnswerEvent
+  }
 }
 
 /** Every document, for lists to choose from. The API returns them in pages. */

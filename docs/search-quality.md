@@ -73,6 +73,18 @@ On its own, `bge-small` was the weakest of the three. After hybrid search and re
 were equal within the error of this test. It stays the default because it reads longer chunks than
 `all-MiniLM-L6-v2`, and `bge-base` takes about three times longer to index a document.
 
+## What a language model gets to read
+
+Measured on 1 January 2027, with the default settings. For one question, the app selects up to 3,000
+tokens from the best 15 results. **For 65 of the 72 questions (90%), the passage with the answer was
+among them.** The other 7 cannot be answered correctly, however good the language model is.
+
+**The relevance score cannot tell whether the documents hold an answer.** For the 72 questions with an
+answer, the best score was between 0.00 and 1.00, and below 0.01 for 17 of them. For 20 questions
+without an answer it was between 0.00 and 0.98, and above 0.5 for 9 of them. Any limit would refuse
+good questions or let bad ones through. So the language model decides whether the passages hold an
+answer, and its quotes are checked.
+
 ## Limits of this test
 
 - One question changes a rate by 0.014, and by 0.05 in the "terms" column. Differences of one to
@@ -81,8 +93,7 @@ were equal within the error of this test. It stays the default because it reads 
   search harder.
 - The questions were written by the same author as the software, and two of them were reworded once
   because they had several right answers.
-- Every question has an answer in the documents. How the app handles questions without one is tested
-  in Phase 4.
+- Every question here has an answer in the documents. For questions without one, see above.
 - Other programs were running during some of the tests with 30 and 50 reranked results, so those two
   times may be too high.
 - Seven of the 72 questions were missed in the first five results even with the larger reranking

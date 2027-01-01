@@ -2,8 +2,6 @@
 
 ## Overview
 
-Solid boxes exist. Dashed boxes are planned, with the phase that adds them.
-
 ```mermaid
 flowchart LR
     UI[React web app] --> API[FastAPI]
@@ -19,9 +17,10 @@ flowchart LR
     K --> R
     R --> RR[Reranking model]
     RR --> UI
-    RR -.-> G[Grounded answers and citation checks, phase 4]:::planned
-    G -.-> UI
-    classDef planned stroke-dasharray: 5 5
+    RR --> G[Language model: Gemini or Groq]
+    G --> CC[Citation check]
+    DB --> CC
+    CC --> UI
 ```
 
 ## How a document is processed
@@ -59,6 +58,28 @@ flowchart LR
 Every result carries its place in both searches and its relevance, and the response carries the
 time of each step.
 
+## How an answer is made
+
+1. **Search.** The question goes through the search above. On request, the language model first
+   writes three other wordings, which are searched too. The reranker still judges every passage by
+   the original question.
+2. **Choose.** Up to 3,000 tokens of passages are kept. When there are none, the app answers "not
+   enough evidence" without asking the model.
+3. **Write.** The model is told to use only the passages and to end every sentence with a passage
+   number and an exact quote. If the passages hold no answer, it replies with one fixed word.
+4. **Check.** The app reads each citation as it arrives and looks for its quote in the passage. Only
+   spacing, case and the style of quotes and dashes may differ. A found quote gets its exact page. A
+   passage number that does not exist is removed and counted.
+5. **Report.** Sentences without a verified source are listed. If not one quote was found, the
+   answer is marked as unreliable.
+
+**Text in documents cannot give orders.** A document can contain "ignore your instructions". Each
+passage is wrapped in tags with a random name that changes with every question, so a document cannot
+close its own passage. The model is told that passages are data. Its output is shown as plain text,
+without links or images, and it has no tools, so the worst a successful attack can do is a wrong
+answer, which then lacks verified quotes or rests on a quote the reader can see. No prompt can rule
+out such an attack completely.
+
 ## Code map
 
 | Path | Responsibility |
@@ -73,6 +94,8 @@ time of each step.
 | `backend/app/embeddings/` | The known embedding models and the code that runs them |
 | `backend/app/indexing/` | Keeps chunks, vectors and the search index in step |
 | `backend/app/retrieval/` | Filters, both searches, fusion, reranking, context selection |
+| `backend/app/llm/` | The language model services and one client for both |
+| `backend/app/answering/` | The prompt, reading and checking citations, the steps of an answer |
 | `backend/evaluation/` | Scripts that measure quality on known questions |
 | `backend/app/models.py`, `migrations/` | Database tables and their history |
 | `frontend/src/pages/`, `components/` | Library page, document page and their parts |
@@ -124,6 +147,17 @@ memory would have to be kept in step.
 **A failed model stops the search.** When the reranker cannot be loaded, the search returns an error
 that offers to turn reranking off. Silently skipping it would show worse results as if they were
 normal.
+
+**Quotes instead of bare numbers.** A model can put `[2]` behind any sentence. Asking for the words
+of the source makes a citation something a program can check, and it leads the reader to the exact
+line. It costs some extra output.
+
+**One client for two services.** Gemini and Groq both offer the "chat completions" interface, so one
+small client on top of `httpx` serves both. Their own libraries would add two dependencies and two
+code paths.
+
+**JSON lines instead of server-sent events.** The browser interface for server-sent events cannot
+send a question in a request body. One JSON object per line is easier to read and test.
 
 **No agent framework.** The planned steps run in a fixed order. This will be reconsidered in Phase 5
 if a feature needs to decide its own next step.

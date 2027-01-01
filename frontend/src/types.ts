@@ -85,6 +85,7 @@ export interface AppConfig {
   chunking: ChunkingConfig
   max_chunk_tokens: number
   chunking_strategies: ChunkingStrategy[]
+  language_model: { service: string; model: string; configured: boolean; privacy: string }
 }
 
 export interface IndexInfo {
@@ -138,6 +139,7 @@ export interface Passage {
   document_id: string
   document_name: string
   chunk_ids: string[]
+  chunk_index: number
   text: string
   section_path: string[]
   page_start: number | null
@@ -163,6 +165,43 @@ export interface SearchResponse {
     over_budget: number
   } | null
 }
+
+export interface AnswerRequest {
+  question: string
+  filters: SearchFilters
+  rewrite: boolean
+}
+
+/** One source of one sentence. `verified` means the quote really stands in the passage. */
+export interface Citation {
+  passage: number
+  verified: boolean
+  quote: string | null
+  chunk_index: number | null
+  page: number | null
+  line: number | null
+}
+
+export type AnswerStatus = 'answered' | 'not_enough_evidence' | 'unsupported'
+
+export interface AnswerChecks {
+  citations: number
+  verified: number
+  unknown_passages: number
+  uncited_sentences: string[]
+}
+
+export type AnswerEvent =
+  | { type: 'sources'; service: string; model: string; variants: string[]; passages: Passage[] }
+  | { type: 'text'; text: string }
+  | ({ type: 'citation' } & Citation)
+  | {
+      type: 'done'
+      status: AnswerStatus
+      checks: AnswerChecks
+      timings_ms: Record<string, number>
+    }
+  | { type: 'error'; code: string; message: string }
 
 export interface Collection {
   id: string

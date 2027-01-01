@@ -1,15 +1,16 @@
 import { Search } from 'lucide-react'
 import { useCallback, useState } from 'react'
-import type { ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 
-import { allDocuments, api } from '../api'
+import { api } from '../api'
+import { FilterFields } from '../components/FilterFields'
+import { Source } from '../components/Source'
 import { Loading, Notice } from '../components/ui'
-import { formatLocation, formatMs, plural } from '../format'
+import { formatMs, plural } from '../format'
 import { errorMessage, useLoad } from '../hooks'
 import { checkForm, FILTERS, highlight, readForm, toRequest, writeForm } from '../search'
 import type { SearchForm } from '../search'
-import type { Passage, SearchHit, SearchMode, SearchResponse } from '../types'
+import type { SearchHit, SearchMode, SearchResponse } from '../types'
 
 const MODES: Record<SearchMode, string> = {
   hybrid: 'Meaning and words',
@@ -33,8 +34,6 @@ export function SearchPage() {
     setForm(readForm(params))
   }
 
-  const documents = useLoad(allDocuments)
-  const collections = useLoad(api.collections)
   const [showFilters, setShowFilters] = useState(() => FILTERS.some((name) => params.has(name)))
   const active = FILTERS.filter((name) => form[name]).length
   const problem = checkForm(form)
@@ -125,90 +124,7 @@ export function SearchPage() {
         </div>
 
         {showFilters && (
-          <div className="grid gap-3 border-t border-line p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <Choice
-              label="Collection"
-              all="All collections"
-              value={form.collection}
-              options={(collections.data ?? []).map(({ id, name }) => [id, name])}
-              onChange={(collection) => choose({ collection })}
-            />
-            <Choice
-              label="Document"
-              all="All documents"
-              value={form.document}
-              options={(documents.data ?? []).map(({ id, filename }) => [id, filename])}
-              onChange={(document) => choose({ document })}
-            />
-            <Choice
-              label="File type"
-              all="All types"
-              value={form.type}
-              options={[
-                ['pdf', 'PDF'],
-                ['docx', 'Word'],
-                ['md', 'Markdown'],
-                ['txt', 'Text'],
-              ]}
-              onChange={(value) => choose({ type: value })}
-            />
-            <Labelled label="Section name contains">
-              <input
-                className="field w-full"
-                maxLength={200}
-                value={form.section}
-                onChange={(event) => type({ section: event.target.value })}
-              />
-            </Labelled>
-            <Labelled label="Added from">
-              <input
-                type="date"
-                className="field w-full"
-                value={form.from}
-                onChange={(event) => type({ from: event.target.value })}
-              />
-            </Labelled>
-            <Labelled label="Added until">
-              <input
-                type="date"
-                className="field w-full"
-                value={form.to}
-                onChange={(event) => type({ to: event.target.value })}
-              />
-            </Labelled>
-            <Labelled label="From page (PDF)">
-              <input
-                inputMode="numeric"
-                className="field w-full"
-                value={form.page_from}
-                onChange={(event) => type({ page_from: event.target.value.trim() })}
-              />
-            </Labelled>
-            <Labelled label="To page (PDF)">
-              <input
-                inputMode="numeric"
-                className="field w-full"
-                value={form.page_to}
-                onChange={(event) => type({ page_to: event.target.value.trim() })}
-              />
-            </Labelled>
-            {problem && (
-              <p className="text-red-800 sm:col-span-full" role="alert">
-                {problem}
-              </p>
-            )}
-            {active > 0 && (
-              <button
-                type="button"
-                className="justify-self-start font-medium text-accent hover:underline"
-                onClick={() =>
-                  choose(Object.fromEntries(FILTERS.map((name) => [name, ''])))
-                }
-              >
-                Clear filters
-              </button>
-            )}
-          </div>
+          <FilterFields form={form} problem={problem} onChoose={choose} onType={type} />
         )}
       </form>
 
@@ -219,48 +135,6 @@ export function SearchPage() {
           <Results key={params.toString()} form={applied} />
         ))}
     </div>
-  )
-}
-
-function Labelled({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="grid min-w-0 gap-1">
-      <span className="text-muted">{label}</span>
-      {children}
-    </label>
-  )
-}
-
-function Choice({
-  label,
-  all,
-  value,
-  options,
-  onChange,
-}: {
-  label: string
-  all: string
-  value: string
-  options: [string, string][]
-  onChange: (value: string) => void
-}) {
-  const known = options.some(([id]) => id === value)
-  return (
-    <Labelled label={label}>
-      <select
-        className="field w-full"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">{all}</option>
-        {value && !known && <option value={value}>Not in your library</option>}
-        {options.map(([id, name]) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </Labelled>
   )
 }
 
@@ -321,32 +195,6 @@ function Results({ form }: { form: SearchForm }) {
   )
 }
 
-function Source({
-  source,
-  chunk,
-}: {
-  source: SearchHit | Passage
-  /** The index of the chunk to open. */
-  chunk: number | undefined
-}) {
-  const place = formatLocation(source)
-  const target = new URLSearchParams()
-  if (source.page_start !== null) target.set('page', String(source.page_start))
-  if (chunk !== undefined) target.set('chunk', String(chunk))
-  return (
-    <p className="text-sm text-muted">
-      <Link
-        to={`/documents/${source.document_id}?${target}`}
-        className="font-medium break-words text-accent hover:underline"
-      >
-        {source.document_name}
-        {place && `, ${place.toLowerCase()}`}
-      </Link>
-      {source.section_path.length > 0 && ` · ${source.section_path.join(' › ')}`}
-    </p>
-  )
-}
-
 function Result({ hit, place, result }: { hit: SearchHit; place: number; result: SearchResponse }) {
   const { mode, keywords } = result.diagnostics
   const reasons = [
@@ -379,7 +227,6 @@ function Result({ hit, place, result }: { hit: SearchHit; place: number; result:
 function Context({ result }: { result: SearchResponse }) {
   const context = result.context
   if (!context) return null
-  const indexes = new Map(result.items.map((hit) => [hit.chunk_id, hit.index]))
   const left = [
     context.duplicates > 0 && `${plural(context.duplicates, 'duplicate')} left out.`,
     context.over_budget > 0 && `${plural(context.over_budget, 'result')} did not fit.`,
@@ -395,7 +242,7 @@ function Context({ result }: { result: SearchResponse }) {
           <li key={passage.number} className="grid grid-cols-[1.5rem_1fr] gap-3 p-4">
             <span className="text-sm font-semibold text-muted">{passage.number}</span>
             <div className="min-w-0">
-              <Source source={passage} chunk={indexes.get(passage.chunk_ids[0]!)} />
+              <Source source={passage} chunk={passage.chunk_index} />
               <p className="mt-1.5 text-sm leading-relaxed break-words whitespace-pre-wrap">
                 {passage.text}
               </p>

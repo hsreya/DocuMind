@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
-from tests.fakes import FakeEmbedder, FakeReranker
+from tests.fakes import FakeEmbedder, FakeLanguageModel, FakeReranker
 
 
 @pytest.fixture
@@ -30,8 +30,13 @@ def reranker() -> FakeReranker:
 
 
 @pytest.fixture
-def client(settings, embedder, reranker):
-    with TestClient(create_app(settings, embedder, reranker)) as client:
+def llm() -> FakeLanguageModel:
+    return FakeLanguageModel()
+
+
+@pytest.fixture
+def client(settings, embedder, reranker, llm):
+    with TestClient(create_app(settings, embedder, reranker, llm)) as client:
         yield client
 
 

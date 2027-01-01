@@ -2,7 +2,7 @@ from fastapi import APIRouter, Request
 
 from app.api.documents import chunk_out
 from app.chunking.models import Chunk
-from app.retrieval.context import assemble_context
+from app.retrieval.context import Passage, assemble_context
 from app.retrieval.service import SearchService
 from app.schemas import (
     ContextOut,
@@ -21,6 +21,23 @@ router = APIRouter(
 )
 
 
+def passage_out(number: int, passage: Passage) -> PassageOut:
+    first, last = passage.chunks[0], passage.chunks[-1]
+    return PassageOut(
+        number=number,
+        document_id=passage.document_id,
+        document_name=passage.document_name,
+        chunk_ids=[chunk.id for chunk in passage.chunks],
+        chunk_index=first.index,
+        text=passage.text,
+        section_path=first.section_path,
+        page_start=first.page_start,
+        page_end=last.page_end,
+        line_start=first.line_start,
+        line_end=last.line_end,
+    )
+
+
 @router.post("/search")
 def search(body: SearchRequest, request: Request) -> SearchResponse:
     """Find passages by meaning, by keywords, or both. Results explain their own ranking."""
@@ -31,18 +48,7 @@ def search(body: SearchRequest, request: Request) -> SearchResponse:
         assembled = assemble_context(result.hits, body.context_tokens)
         context = ContextOut(
             passages=[
-                PassageOut(
-                    number=number,
-                    document_id=passage.document_id,
-                    document_name=passage.document_name,
-                    chunk_ids=[chunk.id for chunk in passage.chunks],
-                    text=passage.text,
-                    section_path=passage.chunks[0].section_path,
-                    page_start=passage.chunks[0].page_start,
-                    page_end=passage.chunks[-1].page_end,
-                    line_start=passage.chunks[0].line_start,
-                    line_end=passage.chunks[-1].line_end,
-                )
+                passage_out(number, passage)
                 for number, passage in enumerate(assembled.passages, start=1)
             ],
             token_count=assembled.token_count,

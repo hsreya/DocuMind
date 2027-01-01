@@ -218,6 +218,7 @@ describe('search', () => {
           document_id: 'd1',
           document_name: 'policy.pdf',
           chunk_ids: ['c1', 'c2'],
+          chunk_index: 4,
           text: 'Two joined chunks.',
           section_path: [],
           page_start: 3,

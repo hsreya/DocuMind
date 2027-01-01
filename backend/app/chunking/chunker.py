@@ -244,7 +244,8 @@ _ABBREVIATION = re.compile(
 )
 
 
-def _split_sentences(text: str, span: Span) -> list[Span]:
+def split_sentences(text: str, span: Span) -> list[Span]:
+    """The ranges of the sentences in a part of a text."""
     start, end = span
     pieces: list[Span] = []
     for match in _SENTENCE_END.finditer(text, start, end):
@@ -298,7 +299,7 @@ def _split_block(
     if block.type in {BlockType.TABLE, BlockType.CODE, BlockType.LIST}:
         pieces = _split_at(source.text, span, "\n")  # rows, code lines and items stay whole
     else:
-        pieces = _split_sentences(source.text, span)
+        pieces = split_sentences(source.text, span)
     return [part for piece in pieces for part in _split_recursive(source, piece, limit)]
 
 

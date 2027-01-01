@@ -39,7 +39,9 @@ class SearchService:
         mode: SearchMode = SearchMode.HYBRID,
         rerank: bool = True,
         filters: SearchFilters | None = None,
+        variants: list[str] | None = None,
     ) -> SearchResult:
+        """`variants` are other wordings that are searched too. Ranking uses the query itself."""
         timings: dict[str, float] = {}
 
         @contextmanager
@@ -64,6 +66,10 @@ class SearchService:
                     keyword = keyword_search(session, terms, depth, where)
 
             rankings = [[key for key, _ in ranking] for ranking in (semantic, keyword)]
+            if variants:
+                with timed("variants"):
+                    for variant in variants:
+                        rankings += self._variant(session, variant, mode, depth, where)
             fused = reciprocal_rank_fusion(rankings)
             wanted = max(limit, self.rerank_candidates) if rerank else limit
             hits = self._load(session, [key for key, _ in fused[:wanted]])
@@ -95,6 +101,16 @@ class SearchService:
             keyword_candidates=len(keyword),
             timings_ms=timings,
         )
+
+    def _variant(
+        self, session: Session, query: str, mode: SearchMode, depth: int, where: list
+    ) -> list[list[str]]:
+        rankings = []
+        if mode is not SearchMode.KEYWORD:
+            rankings.append(self._semantic(session, query, depth, where))
+        if mode is not SearchMode.SEMANTIC:
+            rankings.append(keyword_search(session, extract_terms(query), depth, where))
+        return [[key for key, _ in ranking] for ranking in rankings]
 
     def _semantic(
         self, session: Session, query: str, limit: int, where: list

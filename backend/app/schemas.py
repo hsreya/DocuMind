@@ -155,6 +155,7 @@ class PassageOut(BaseModel):
     document_id: str
     document_name: str
     chunk_ids: list[str]
+    chunk_index: int = Field(description="The index of the first chunk in its document")
     text: str
     section_path: list[str]
     page_start: int | None
@@ -174,6 +175,21 @@ class SearchResponse(BaseModel):
     items: list[SearchHit]
     diagnostics: SearchDiagnostics
     context: ContextOut | None
+
+
+class AnswerRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    filters: SearchFilters = Field(default_factory=SearchFilters)
+    rewrite: bool = Field(
+        default=False, description="Also search with other wordings, written by the language model"
+    )
+
+    @field_validator("question")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("The question is blank.")
+        return value.strip()
 
 
 class CollectionIn(BaseModel):
@@ -221,6 +237,13 @@ class ReprocessRequest(BaseModel):
     chunking: ChunkingConfig | None = None
 
 
+class LanguageModelOut(BaseModel):
+    service: str
+    model: str
+    configured: bool
+    privacy: str
+
+
 class ConfigOut(BaseModel):
     max_upload_mb: int
     extensions: list[str]
@@ -228,6 +251,7 @@ class ConfigOut(BaseModel):
     chunking: ChunkingConfig
     max_chunk_tokens: int
     chunking_strategies: list[ChunkingStrategy]
+    language_model: LanguageModelOut
 
 
 class HealthOut(BaseModel):

@@ -1,4 +1,4 @@
-"""A stand-in for the embedding model, so most tests need no download."""
+"""Stand-ins for the models, so most tests need no download and no key."""
 
 import re
 import zlib
@@ -8,6 +8,7 @@ import numpy as np
 from app.chunking.tokens import EstimateTokenizer
 from app.embeddings.models import EmbeddingModel
 from app.errors import ModelUnavailable
+from app.llm.client import NotConfigured
 from app.retrieval.reranker import RerankerModel
 
 
@@ -38,6 +39,30 @@ class FakeEmbedder:
 
     def embed_query(self, text: str) -> np.ndarray:
         return self.embed_passages([text])[0]
+
+
+class FakeLanguageModel:
+    """Writes prepared replies and remembers what it was asked."""
+
+    label = "Fake"
+    name = "fake-model"
+
+    def __init__(self):
+        self.replies: list[str | Exception] = []
+        self.asked: list[list[dict[str, str]]] = []
+        self.configured = True
+
+    def check(self) -> None:
+        if not self.configured:
+            raise NotConfigured("llm_not_configured", "No key is set.")
+
+    def stream(self, messages, max_tokens=2048):
+        self.asked.append(messages)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        for start in range(0, len(reply), 7):  # cuts words and citations in the middle
+            yield reply[start : start + 7]
 
 
 class FakeReranker:

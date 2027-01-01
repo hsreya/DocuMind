@@ -1,5 +1,7 @@
 import { Link, NavLink, Route, Routes } from 'react-router'
 
+import { useAnswer } from './answer'
+import { AskPage } from './pages/AskPage'
 import { CollectionsPage } from './pages/CollectionsPage'
 import { DocumentPage } from './pages/DocumentPage'
 import { IndexPage } from './pages/IndexPage'
@@ -7,6 +9,7 @@ import { LibraryPage } from './pages/LibraryPage'
 import { SearchPage } from './pages/SearchPage'
 
 export function App() {
+  const answer = useAnswer()
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-line bg-white">
@@ -20,6 +23,7 @@ export function App() {
               ['/', 'Library'],
               ['/collections', 'Collections'],
               ['/search', 'Search'],
+              ['/ask', 'Ask'],
               ['/index', 'Index'],
             ].map(([to, label]) => (
               <NavLink
@@ -44,6 +48,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<LibraryPage />} />
           <Route path="/collections" element={<CollectionsPage />} />
+          <Route path="/ask" element={<AskPage {...answer} />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/index" element={<IndexPage />} />
           <Route path="/documents/:id" element={<DocumentPage />} />

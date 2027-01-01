@@ -7,6 +7,12 @@ export const config: AppConfig = {
   chunking: { strategy: 'structure', chunk_size: 350, chunk_overlap: 50 },
   max_chunk_tokens: 510,
   chunking_strategies: ['fixed', 'recursive', 'sentence', 'structure', 'semantic'],
+  language_model: {
+    service: 'Fake',
+    model: 'fake-model',
+    configured: true,
+    privacy: 'Kept for a day.',
+  },
 }
 
 export const makeDocument = (change: Partial<DocumentInfo> = {}): DocumentInfo => ({

@@ -89,5 +89,27 @@
     { "document": "github-terms", "kind": "terms", "question": "What does \"Affiliate\" mean?", "evidence": ["“Affiliate” means any entity"] },
     { "document": "github-terms", "kind": "terms", "question": "700 million monthly active users", "evidence": ["less than 700 million"] },
     { "document": "github-terms", "kind": "terms", "question": "electronjs.org", "evidence": ["electronjs.org"] }
+  ],
+  "unanswerable": [
+    "How many airplanes did Boeing sell in 2020?",
+    "Who was the captain of Lion Air Flight 610?",
+    "What is the cruising speed of the 737 MAX?",
+    "On what date did the FAA publish the final version of this rule?",
+    "How much did the families of the victims receive?",
+    "Which engine is fitted to the 737-9?",
+    "How much memory did the benchmark computer have?",
+    "How does TraceMonkey compare with Firefox's later IonMonkey compiler?",
+    "Who funded the TraceMonkey research?",
+    "In which year was JavaScript invented?",
+    "How does the tracer compile WebAssembly?",
+    "What battery life do users get with TraceMonkey?",
+    "What does a GitHub Team plan cost per month?",
+    "How many people work at GitHub?",
+    "What is the maximum size of a repository?",
+    "Which telephone number can customers call?",
+    "What discount do students get?",
+    "What is the parental leave policy?",
+    "How do I bake sourdough bread?",
+    "Which encryption algorithm protects private repositories?"
   ]
 }

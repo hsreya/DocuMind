@@ -14,7 +14,8 @@ from sqlalchemy.orm import sessionmaker
 from starlette.exceptions import HTTPException
 
 from app import __version__
-from app.api import collections, documents, index, search
+from app.answering.service import AnswerService
+from app.api import answers, collections, documents, index, search
 from app.chunking.models import ChunkingStrategy
 from app.config import Settings, get_settings
 from app.db import make_engine, migrate
@@ -24,10 +25,12 @@ from app.errors import DocuMindError
 from app.indexing.service import IndexingService
 from app.ingestion.service import IngestionService, IngestionWorker
 from app.ingestion.validation import EXTENSIONS
+from app.llm.client import ChatModel, LanguageModel, NotConfigured
+from app.llm.providers import PROVIDERS
 from app.middleware import BodyLimitMiddleware, OriginMiddleware
 from app.retrieval.reranker import RERANKERS, CrossEncoderReranker, Reranker
 from app.retrieval.service import SearchService
-from app.schemas import ConfigOut, HealthOut
+from app.schemas import ConfigOut, HealthOut, LanguageModelOut
 from app.storage import FileStorage
 
 logger = logging.getLogger(__name__)
@@ -43,12 +46,19 @@ def create_app(
     settings: Settings | None = None,
     embedder: Embedder | None = None,
     reranker: Reranker | None = None,
+    llm: LanguageModel | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     embedder = embedder or SentenceTransformerEmbedder(
         EMBEDDING_MODELS[settings.embedding_model], settings.embedding_batch_size
     )
-
+    provider = PROVIDERS[settings.llm_provider]
+    llm = llm or ChatModel(
+        provider,
+        settings.llm_key(),
+        f"DOCUMIND_{settings.llm_provider.value.upper()}_API_KEY",
+        settings.llm_model,
+    )
     reranker = reranker or CrossEncoderReranker(RERANKERS[settings.reranker_model])
 
     @asynccontextmanager
@@ -68,6 +78,9 @@ def create_app(
             service.indexing,
             reranker,
             rerank_candidates=settings.rerank_candidates,
+        )
+        app.state.answers = AnswerService(
+            sessions, app.state.search, llm, settings.answer_context_tokens
         )
         worker = IngestionWorker(service)
         app.state.service = service
@@ -128,6 +141,7 @@ def create_app(
     app.include_router(documents.router)
     app.include_router(index.router)
     app.include_router(search.router)
+    app.include_router(answers.router)
     app.include_router(collections.router)
 
     @app.get("/api/health", tags=["system"])
@@ -137,6 +151,11 @@ def create_app(
     @app.get("/api/config", tags=["system"])
     def config() -> ConfigOut:
         """What the frontend needs to know. Contains no secrets."""
+        try:
+            llm.check()
+            configured = True
+        except NotConfigured:
+            configured = False
         return ConfigOut(
             max_upload_mb=settings.max_upload_mb,
             extensions=list(EXTENSIONS),
@@ -144,6 +163,12 @@ def create_app(
             chunking=settings.default_chunking(),
             max_chunk_tokens=embedder.model.max_chunk_tokens,
             chunking_strategies=list(ChunkingStrategy),
+            language_model=LanguageModelOut(
+                service=llm.label,
+                model=llm.name,
+                configured=configured,
+                privacy=provider.privacy,
+            ),
         )
 
     return app

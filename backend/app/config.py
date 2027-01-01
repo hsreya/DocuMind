@@ -3,11 +3,12 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.chunking.models import ChunkingConfig, ChunkingStrategy
 from app.embeddings.models import EMBEDDING_MODELS
+from app.llm.providers import ProviderName
 from app.retrieval.reranker import RERANKERS
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -15,7 +16,10 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="DOCUMIND_", env_file=BACKEND_DIR / ".env", extra="ignore"
+        env_prefix="DOCUMIND_",
+        env_file=BACKEND_DIR / ".env",
+        env_file_encoding="utf-8-sig",  # Windows editors may add a byte order mark
+        extra="ignore",
     )
 
     data_dir: Path = BACKEND_DIR / "data"
@@ -42,6 +46,13 @@ class Settings(BaseSettings):
     # How many results of the first search the slower reranker reads.
     rerank_candidates: int = Field(default=20, ge=1, le=100)
 
+    # The language model that writes answers. Only the chosen service is ever contacted.
+    llm_provider: ProviderName = ProviderName.GEMINI
+    llm_model: str | None = None  # the default of the provider when empty
+    gemini_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
+    answer_context_tokens: int = Field(default=3000, ge=500, le=32_000)
+
     chunk_strategy: ChunkingStrategy = ChunkingStrategy.STRUCTURE
     chunk_size: int = 350
     chunk_overlap: int = 50
@@ -64,6 +75,10 @@ class Settings(BaseSettings):
     @property
     def database_url(self) -> str:
         return f"sqlite:///{(self.data_dir / 'documind.db').as_posix()}"
+
+    def llm_key(self) -> str | None:
+        key = getattr(self, f"{self.llm_provider.value}_api_key")
+        return key.get_secret_value().strip() if key else None
 
     def default_chunking(self) -> ChunkingConfig:
         return ChunkingConfig(
